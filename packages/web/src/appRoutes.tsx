@@ -7,6 +7,7 @@ import FriendsPage from './pages/FriendsPage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PlaceholderPage from './pages/PlaceholderPage'
+import ProfilePage from './pages/ProfilePage'
 import RegisterPage from './pages/RegisterPage'
 import RequireAdmin from './routes/RequireAdmin'
 import RequireAuth from './routes/RequireAuth'
@@ -53,9 +54,10 @@ export const routes: RouteObject[] = [
 
       {
         path: 'profile/:username',
-        element: planned(
-          'Profile',
-          'Avatar, biography, published content, friends and online status.',
+        element: (
+          <RequireAuth>
+            <ProfilePage />
+          </RequireAuth>
         ),
       },
       {
