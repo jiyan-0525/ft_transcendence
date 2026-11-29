@@ -38,7 +38,6 @@ const guestLinks: NavItem[] = [
 ]
 
 const memberLinks: NavItem[] = [
-  { to: '/profile/me', label: 'Profile', desktopOnly: true },
   { to: '/settings', label: 'Settings', desktopOnly: true },
 ]
 
@@ -91,12 +90,23 @@ export default function AppShell() {
   const isSignedIn = status === 'authenticated'
 
   useDocumentTitle(location.pathname)
+
+  // The profile route takes a username, so link to the signed-in user instead
+  // of a literal "me" path that the API does not serve.
+  const profilePath = user
+    ? `/profile/${encodeURIComponent(user.username)}`
+    : '/login'
+
   const accountLinks: NavItem[] = isSignedIn
-    ? [...memberLinks, ...(isAdmin ? [adminLink] : [])]
+    ? [
+        { to: profilePath, label: 'Profile', desktopOnly: true },
+        ...memberLinks,
+        ...(isAdmin ? [adminLink] : []),
+      ]
     : guestLinks
 
   const accountMenuItems: DropdownItem[] = [
-    { label: 'Profile', onSelect: () => navigate('/profile/me') },
+    { label: 'Profile', onSelect: () => navigate(profilePath) },
     { label: 'Settings', onSelect: () => navigate('/settings') },
     ...(isAdmin
       ? [{ label: 'Admin', onSelect: () => navigate('/admin') }]

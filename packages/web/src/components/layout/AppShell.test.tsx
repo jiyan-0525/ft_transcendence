@@ -9,6 +9,7 @@ import type { User } from '../../types/models'
 function renderApp(path = '/') {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(<RouterProvider router={router} />)
+  return router
 }
 
 const member: User = {
@@ -66,6 +67,19 @@ describe('AppShell auth entry points', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Profile' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument()
     expect(within(menu).queryByRole('menuitem', { name: 'Admin' })).toBeNull()
+  })
+
+  it('opens the signed-in user profile from the account menu', async () => {
+    const user = userEvent.setup()
+    useAuthStore.setState({ status: 'authenticated', user: member })
+    const router = renderApp()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Account menu for @ada_lovelace' }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: 'Profile' }))
+
+    expect(router.state.location.pathname).toBe('/profile/ada_lovelace')
   })
 
   it('signs out from the account menu and returns to the login page', async () => {
