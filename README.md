@@ -102,6 +102,8 @@ This checks database connectivity and model/migration consistency, then runs the
 
 Run `make web-install` once. Then either run `make dev-all` (backend and frontend from one terminal) or, in a separate terminal from `make dev`, run `make web-dev`, and open [http://localhost:5173](http://localhost:5173). The development target uses the real API. Run `make web-test` for frontend tests using mock authentication. If a port is still held by a server left over from an earlier session, `make dev-stop` releases ports 8000 and 5173.
 
+To run the UI without a backend, use `cd packages/web && npm run dev` and sign in with the seeded mock account `alice@example.com` / `Password123456789!`. The mock transport, its switch and its limits are described in [ADR 0006](docs/decisions/0006-mock-transport.md).
+
 For the local HTTPS stack, configure `CONTAINER_DATABASE_URL` in root `.env` and run `make stack-up`. Open [https://localhost:8443](https://localhost:8443). See the [backend handoff](docs/handoff/week-1-backend.md) for the container database URL and local certificate setup. Run `make stack-down` to stop the stack while preserving database data.
 
 ## Project documentation
