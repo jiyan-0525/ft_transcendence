@@ -3,6 +3,14 @@ import { useParams } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 import { profileClient } from '@/lib/profile'
 import {
+  acceptFriendRequest,
+  getRelationship,
+  rejectFriendRequest,
+  removeFriend,
+  sendFriendRequest,
+  type Relationship,
+} from '@/lib/friends'
+import {
   Alert,
   Avatar,
   Button,
@@ -33,7 +41,10 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [bioDraft, setBioDraft] = useState('')
+  const [relationship, setRelationship] = useState<Relationship | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const profileId = profile?.id
+  const profileIsMe = profile?.isMe
 
   useEffect(() => {
     let cancelled = false
@@ -63,6 +74,38 @@ export default function ProfilePage() {
       cancelled = true
     }
   }, [username])
+
+  useEffect(() => {
+    setRelationship(null)
+    if (profileId === undefined || profileIsMe !== false) return
+    let cancelled = false
+
+    getRelationship(profileId)
+      .then((loaded) => {
+        if (!cancelled) setRelationship(loaded)
+      })
+      .catch(() => {
+        if (!cancelled) setError('Could not load friend status.')
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [profileId, profileIsMe])
+
+  async function runFriendAction(action: () => Promise<unknown>) {
+    if (profileId === undefined) return
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      setRelationship(await getRelationship(profileId))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update friends.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function runAction(action: () => Promise<Profile>) {
     setBusy(true)
@@ -172,6 +215,60 @@ export default function ProfilePage() {
               ) : null}
             </div>
           )}
+
+          {!isMe && relationship ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {relationship.kind === 'none' ? (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void runFriendAction(() => sendFriendRequest(profile.id))}
+                >
+                  Add friend
+                </Button>
+              ) : null}
+              {relationship.kind === 'outgoing' ? (
+                <p className="text-sm text-ink-muted">Friend request sent.</p>
+              ) : null}
+              {relationship.kind === 'incoming' ? (
+                <>
+                  <p className="text-sm">Wants to be your friend.</p>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void runFriendAction(() => acceptFriendRequest(relationship.requestId))
+                    }
+                  >
+                    Accept
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void runFriendAction(() => rejectFriendRequest(relationship.requestId))
+                    }
+                  >
+                    Reject
+                  </Button>
+                </>
+              ) : null}
+              {relationship.kind === 'friends' ? (
+                <>
+                  <p className="text-sm text-ink-muted">You are friends.</p>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => void runFriendAction(() => removeFriend(profile.id))}
+                  >
+                    Remove friend
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
           {isMe ? (
             <div className="flex flex-wrap gap-2">
