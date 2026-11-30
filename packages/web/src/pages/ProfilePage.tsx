@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
+import { useMocks } from '@/lib/auth'
 import { profileClient } from '@/lib/profile'
 import {
   acceptFriendRequest,
@@ -163,6 +164,7 @@ export default function ProfilePage() {
   }
 
   const isMe = profile.isMe
+  const canEdit = isMe && useMocks
 
   return (
     <div className="space-y-4">
@@ -208,7 +210,7 @@ export default function ProfilePage() {
           ) : (
             <div className="space-y-3">
               <p>{profile.bio ?? <span className="text-ink-muted">No bio yet.</span>}</p>
-              {isMe ? (
+              {canEdit ? (
                 <Button size="sm" variant="secondary" onClick={startEditing}>
                   Edit bio
                 </Button>
@@ -270,7 +272,7 @@ export default function ProfilePage() {
             </div>
           ) : null}
 
-          {isMe ? (
+          {canEdit ? (
             <div className="flex flex-wrap gap-2">
               <input
                 ref={fileInput}
