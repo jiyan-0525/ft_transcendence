@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import {
   Alert,
   Button,
@@ -41,7 +41,7 @@ export default function FriendsPage() {
   const [friends, setFriends] = useState<Friend[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [userId, setUserId] = useState('')
+  const [username, setUsername] = useState('')
   const [loadError, setLoadError] = useState('')
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
@@ -74,7 +74,7 @@ export default function FriendsPage() {
     setLoadError('')
     try {
       await action()
-      setUserId('')
+      setUsername('')
       await loadData()
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Could not complete the action.')
@@ -85,9 +85,19 @@ export default function FriendsPage() {
 
   function sendRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const targetId = Number(userId)
-    if (!Number.isInteger(targetId) || targetId <= 0) return
-    void runAction(() => api.post('/friends/requests', { user_id: targetId }))
+    const name = username.trim()
+    if (!name) return
+    void runAction(async () => {
+      const target = await api
+        .get<{ id: number }>(`/users/${encodeURIComponent(name)}`)
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.code === 'NOT_FOUND') {
+            throw new Error(`No user named ${name}.`)
+          }
+          throw error
+        })
+      await api.post('/friends/requests', { user_id: target.id })
+    })
   }
 
   return (
@@ -99,20 +109,19 @@ export default function FriendsPage() {
         <CardContent>
           <form onSubmit={sendRequest} className="flex flex-wrap items-end gap-3">
             <div className="flex-1">
-              <label htmlFor="friend-user-id" className="block text-sm font-medium">
-                User ID
+              <label htmlFor="friend-username" className="block text-sm font-medium">
+                Username
               </label>
               <input
-                id="friend-user-id"
-                type="number"
-                min="1"
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-                placeholder="e.g. 2"
+                id="friend-username"
+                type="text"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="e.g. alice"
                 className="mt-1 w-full rounded border border-line bg-surface px-3 py-2"
               />
             </div>
-            <Button type="submit" disabled={busy || !userId.trim()}>
+            <Button type="submit" disabled={busy || !username.trim()}>
               Send request
             </Button>
           </form>
