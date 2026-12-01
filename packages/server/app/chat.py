@@ -1,12 +1,12 @@
 from datetime   import datetime
 from typing     import Annotated
 from fastapi    import APIRouter, Depends, HTTPException
-from pydantic   import BaseModel, ConfigDict
+from pydantic   import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 
 from app.auth       import DbSession, get_current_user, require_trusted_origin
 from app.friends    import find_friendship
-from app.models     import Conversation, ConversationMember, User
+from app.models     import Conversation, ConversationMember, Message, User
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -20,6 +20,26 @@ class ConversationResponse(BaseModel):
     other_user_id: int
     other_username: str
     created_at: datetime
+
+MessageBody = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1, max_length = 2000)]
+
+class MessageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: MessageBody
+
+class MessageResponse(BaseModel):
+    id: int
+    conversation_id: int
+    sender_id: int
+    body: str
+    created_at: datetime
+
+
+def find_membership(db: DbSession, conversation_id: int, user_id: int) -> ConversationMember:
+    member = db.get(ConversationMember, (conversation_id, user_id))
+    if member is None:
+        raise HTTPException(404, "Conversation not found")
+    return(member)
 
 
 def find_conversation(db: DbSession, first_id: int, second_id: int) -> Conversation | None:
@@ -56,3 +76,27 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
         db.commit()
         db.refresh(conv)
     return(ConversationResponse(id = conv.id, other_user_id = other.id, other_username = other.username, created_at = conv.created_at,))
+
+
+@router.post("/{conversation_id}/messages", status_code = 201, dependencies = [Depends(require_trusted_origin)])
+def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: CurrentUser, ) -> MessageResponse:
+    find_membership(db, conversation_id, user.id)
+    other_id = db.scalar(
+        select(ConversationMember.user_id).where(ConversationMember.conversation_id == conversation_id,
+        ConversationMember.user_id != user.id,
+        )
+    )
+    if find_friendship(db, user.id, other_id) is None:
+        raise HTTPException(404, "You can only message your friends.")
+
+    msg = Message(conversation_id=conversation_id, sender_id=user.id, body=body.body)
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    return MessageResponse(
+        id=msg.id,
+        conversation_id=msg.conversation_id,
+        sender_id=msg.sender_id,
+        body=msg.body,
+        created_at=msg.created_at,
+    )
