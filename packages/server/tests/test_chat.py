@@ -31,3 +31,54 @@ def test_start_conversation_requires_friendship(auth, account):
 
     assert anna.post("/api/conversations", json={"user_id": anna_id}).status_code == 422
     assert anna.post("/api/conversations", json={"user_id": 999999}).status_code == 404
+
+def test_send_message(auth, account):
+    anna, _ = auth
+    anna_id = login(anna, account)
+
+    with TestClient(app, base_url = "https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        response = anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo ben"})
+        assert response.status_code == 201
+        msg = response.json()
+        assert msg["sender_id"] == anna_id
+        assert msg["body"] == "hallo ben"
+        assert msg["conversation_id"] == conv_id
+
+        assert anna.post(f"/api/conversations/{conv_id}/messages", json = {"body": "   "}).status_code == 422
+
+def test_send_message_requires_membership(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url = "https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        with TestClient(app, base_url = "https://testserver") as clara:
+            login(clara, new_account())
+
+            response = clara.post(f"/api/conversations/{conv_id}/messages", json = {"body": "hallo ben and anna"})
+            assert response.status_code == 404
+
+
+def test_send_massage_after_unfriend(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url = "https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        response = anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo ben"})
+        assert response.status_code == 201
+        assert anna.delete(f"/api/friends/{ben_id}").status_code == 204
+        response = anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo ben"})
+        assert response.status_code == 404
+        response = ben.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo anna"})
+        assert response.status_code == 404
