@@ -79,6 +79,6 @@ def test_send_massage_after_unfriend(auth, account):
         assert response.status_code == 201
         assert anna.delete(f"/api/friends/{ben_id}").status_code == 204
         response = anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo ben"})
-        assert response.status_code == 404
+        assert response.status_code == 403
         response = ben.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo anna"})
-        assert response.status_code == 404
+        assert response.status_code == 403

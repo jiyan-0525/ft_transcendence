@@ -87,7 +87,7 @@ def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: 
         )
     )
     if find_friendship(db, user.id, other_id) is None:
-        raise HTTPException(404, "You can only message your friends.")
+        raise HTTPException(403, "You can only message your friends.")
 
     msg = Message(conversation_id=conversation_id, sender_id=user.id, body=body.body)
     db.add(msg)
