@@ -93,10 +93,29 @@ def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: 
     db.add(msg)
     db.commit()
     db.refresh(msg)
-    return MessageResponse(
-        id=msg.id,
-        conversation_id=msg.conversation_id,
-        sender_id=msg.sender_id,
-        body=msg.body,
-        created_at=msg.created_at,
+    return message_response(msg)
+
+def message_response(msg: Message) -> MessageResponse:
+    return(MessageResponse(
+        id = msg.id,
+        conversation_id = msg.conversation_id,
+        sender_id = msg.sender_id,
+        body = msg.body,
+        created_at = msg.created_at,
     )
+    )
+
+
+@router.get("/{conversation_id}/messages")
+def list_messages(conversation_id: int, user: CurrentUser, db: DbSession ) -> list[MessageResponse]:
+    find_membership(db, conversation_id, user.id)
+    messages = db.scalars(select(Message)
+    .where(Message.conversation_id == conversation_id)
+    .order_by(Message.created_at.desc(), Message.id.desc()).limit(50))
+    
+    
+    result = []
+    for m in messages:
+        result.append(message_response(m))
+    return result
+        

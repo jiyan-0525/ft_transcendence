@@ -82,3 +82,31 @@ def test_send_massage_after_unfriend(auth, account):
         assert response.status_code == 403
         response = ben.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo anna"})
         assert response.status_code == 403
+
+def test_list_message(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url = "https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo ben"})
+        anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo anna"})
+        anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "how are you"})
+        anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "fine"})
+
+        response = anna.get(f'/api/conversations/{conv_id}/messages').json()
+
+        messages = []
+        for m in response:
+            messages.append(m["body"])
+
+        assert messages == ["fine", "how are you", "hallo anna", "hallo ben"]
+        assert len(response) == 4
+        assert anna.delete(f"/api/friends/{ben_id}").status_code == 204
+        response = anna.get(f'/api/conversations/{conv_id}/messages').json()
+        assert len(response) == 4
+
+

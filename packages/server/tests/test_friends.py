@@ -217,7 +217,7 @@ def test_request_again_after_removal(auth, account):
         befriend(anna, ben, ben_id)
         assert anna.delete(f"/api/friends/{ben_id}").status_code == 204
 
-        befriend(anna, ben, ben_id)          # klappt jetzt ein zweites Mal
+        befriend(anna, ben, ben_id)
         assert [f["user_id"] for f in anna.get("/api/friends").json()] == [ben_id]
 
 def test_request_list_show_name(auth, account):
