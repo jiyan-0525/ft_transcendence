@@ -19,5 +19,8 @@ class Settings(BaseSettings):
     database_url: SecretStr
     auth_session_hours: int = Field(default=24, gt=0)
     auth_allowed_origin: str | None = None
+    media_root: Path = ROOT_DIR / "data" / "uploads"
+    media_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
+    media_max_pixels: int = Field(default=20_000_000, gt=0)
 
 settings = Settings()

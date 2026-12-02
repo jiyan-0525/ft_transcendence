@@ -144,3 +144,20 @@ class Friendship(Base):
     created_at: Mapped[datetime] =mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class MediaFile(Base):
+    __tablename__ = "media_files"
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0", name="ck_media_files_size"),
+        CheckConstraint("width > 0 AND height > 0", name="ck_media_files_dimensions"),
+        CheckConstraint("content_type IN ('image/jpeg', 'image/png', 'image/webp')", name="ck_media_files_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(64), unique=True)
+    content_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column()
+    width: Mapped[int] = mapped_column()
+    height: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -138,3 +138,9 @@ AI assistance has been used during development for:
 - **Development tooling:** assisting with GitHub Actions troubleshooting, drafting the Makefile and updating this README.
 
 These uses describe the work covered by the current development discussions. The team must review suggestions, validate code and commands, and keep this record aligned with its actual use of AI as the project evolves. Proposed designs and generated drafts do not establish that a feature has been implemented or tested.
+
+### Shared image uploads
+
+The authenticated image storage API and integration example are documented in
+[the media handoff](docs/handoff/media-frontend.md). This delivery provides private
+uploads and owner previews; shared avatar/post access requires a domain binding.

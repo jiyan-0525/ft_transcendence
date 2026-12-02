@@ -379,3 +379,10 @@ is pushed.
 3. Whether typing indicators and read receipts are in scope for Week 2 or Week 3.
 4. Signed media URLs versus authenticated streaming for large files.
 5. API versioning (`/api/v1`) before the first public demo.
+
+## Implemented shared image storage
+
+`POST /api/media` accepts multipart `file`; `GET /api/media/{id}` serves owner-only
+image bytes. Both require a session. See [media handoff](handoff/media-frontend.md)
+for formats, limits, errors and the boundary for future avatar/post bindings.
+The general media/search table above remains the planned full domain API.
