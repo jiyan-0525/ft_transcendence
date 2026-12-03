@@ -2,7 +2,7 @@ from datetime   import datetime
 from typing     import Annotated
 from fastapi    import APIRouter, Depends, HTTPException
 from pydantic   import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select, func
+from sqlalchemy import select, func, tuple_
 
 from app.auth       import DbSession, get_current_user, require_trusted_origin
 from app.friends    import find_friendship
@@ -21,7 +21,7 @@ class ConversationResponse(BaseModel):
     other_username: str
     created_at: datetime
     unread_count: int
-    
+
 MessageBody = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1, max_length = 2000)]
 
 class MessageInput(BaseModel):
@@ -126,13 +126,21 @@ def message_response(msg: Message) -> MessageResponse:
 
 
 @router.get("/{conversation_id}/messages")
-def list_messages(conversation_id: int, user: CurrentUser, db: DbSession ) -> list[MessageResponse]:
+def list_messages(conversation_id: int, user: CurrentUser, db: DbSession, before: int | None = None) -> list[MessageResponse]:
     find_membership(db, conversation_id, user.id)
-    messages = db.scalars(select(Message)
-    .where(Message.conversation_id == conversation_id)
-    .order_by(Message.created_at.desc(), Message.id.desc()).limit(50))
-    
-    
+
+    query = select(Message).where(Message.conversation_id == conversation_id)
+
+    if before is not None:
+        cursor = db.get(Message, before)
+        if cursor is None or cursor.conversation_id != conversation_id:
+            raise HTTPException(404, "Message not found.")
+        query = query.where(tuple_(Message.created_at, Message.id) < (cursor.created_at, cursor.id))
+
+    messages = db.scalars(
+        query.order_by(Message.created_at.desc(), Message.id.desc()).limit(50)
+    )
+
     result = []
     for m in messages:
         result.append(message_response(m))
