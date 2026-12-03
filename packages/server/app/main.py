@@ -8,6 +8,7 @@ from app.config import settings
 from app.errors import install_error_handlers
 from app.posts import router as posts_router
 from app.friends import router as friends_router
+from app.chat import router as chat_router
 from app.users import router as users_router
 
 
@@ -16,6 +17,7 @@ install_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(posts_router)
 app.include_router(friends_router)
+app.include_router(chat_router)
 app.include_router(users_router)
 
 
@@ -34,3 +36,4 @@ def status(db: DbSession):
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Database unavailable.") from exc
     return {"status": "ok", "database": "ok"}
+
