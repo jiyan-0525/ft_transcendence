@@ -134,3 +134,22 @@ def test_list_conversations(auth, account):
         ben_list = ben.get("/api/conversations").json()
         assert len(ben_list) == 1
         assert ben_list[0]["other_user_id"] == anna_id
+
+
+def test_unread_count(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url="https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        ben.post(f"/api/conversations/{conv_id}/messages", json={"body": "hallo anna"})
+        ben.post(f"/api/conversations/{conv_id}/messages", json={"body": "bist du da?"})
+
+        assert anna.get("/api/conversations").json()[0]["unread_count"] == 2
+        assert ben.get("/api/conversations").json()[0]["unread_count"] == 0
+
+        assert anna.post(f"/api/conversations/{conv_id}/read").status_code == 204
+        assert anna.get("/api/conversations").json()[0]["unread_count"] == 0
