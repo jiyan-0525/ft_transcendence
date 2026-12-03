@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError } from '@/lib/api'
 import { profileClient } from '@/lib/profile'
+import { useAuthStore } from '@/stores/auth'
 import {
   acceptFriendRequest,
   getRelationship,
@@ -111,7 +112,9 @@ export default function ProfilePage() {
     setBusy(true)
     setError('')
     try {
-      setProfile(await action())
+      const next = await action()
+      setProfile(next)
+      if (next.isMe) useAuthStore.getState().setAvatarUrl(next.avatarUrl)
       return true
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save your changes.')
@@ -278,7 +281,7 @@ export default function ProfilePage() {
                 accept={AVATAR_TYPES.join(',')}
                 className="sr-only"
                 id="avatar-file"
-                aria-label="Choose a profile picture"
+                aria-label="Choose an avatar image"
                 onChange={(event) => void uploadAvatar(event.target.files?.[0])}
               />
               <Button
@@ -286,7 +289,7 @@ export default function ProfilePage() {
                 disabled={busy}
                 onClick={() => fileInput.current?.click()}
               >
-                Upload picture
+                Upload avatar
               </Button>
               {profile.avatarUrl ? (
                 <Button

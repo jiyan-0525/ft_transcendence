@@ -84,6 +84,7 @@ export default function AppShell() {
 
   const status = useAuthStore((state) => state.status)
   const user = useAuthStore((state) => state.user)
+  const avatarUrl = useAuthStore((state) => state.avatarUrl)
   const logout = useAuthStore((state) => state.logout)
   const isAdmin = useAuthStore(selectIsAdmin)
 
@@ -167,7 +168,7 @@ export default function AppShell() {
                     triggerLabel={`Account menu for @${user.username}`}
                     trigger={
                       <>
-                        <Avatar name={user.username} size="sm" status="online" />
+                        <Avatar name={user.username} src={avatarUrl ?? undefined} size="sm" status="online" />
                         <span className="hidden text-ink-muted md:inline">
                           @{user.username}
                         </span>

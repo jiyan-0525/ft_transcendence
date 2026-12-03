@@ -19,5 +19,6 @@ class Settings(BaseSettings):
     database_url: SecretStr
     auth_session_hours: int = Field(default=24, gt=0)
     auth_allowed_origin: str | None = None
+    upload_dir: Path = ROOT_DIR / "data" / "uploads"
 
 settings = Settings()

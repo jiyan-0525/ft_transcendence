@@ -53,9 +53,8 @@ Email is only visible to the account owner via `GET /api/auth/me` (D01).
 
 Notes:
 
-- `:username` is used instead of `:id` (protocol §5 says `:id`). This matches the
-  frontend route. **Decision needed from Julie.** If you prefer `:id`, the frontend
-  resolves username → id first; that is one extra request.
+- `:username` is used instead of `:id`. This matches the frontend route and the
+  implemented endpoint (see §7, decision 1).
 - `PATCH` accepts only `bio` in Week 2. Changing the username is out of scope because it
   breaks profile links.
 - Unknown fields → `422` (`extra="forbid"`, like the other request bodies).
@@ -97,8 +96,8 @@ oversize file (413), replacing an avatar, and deleting an avatar.
 
 ## 7. Open decisions
 
-1. Path parameter: `:username` (proposed) or `:id` (protocol).
-2. Server-side resize to 256×256 or store the original (size limit only).
-3. Two new error codes `FILE_TOO_LARGE` and `UNSUPPORTED_MEDIA_TYPE`, or reuse `INVALID_PAYLOAD`.
-4. Whether `GET /api/users/:username/avatar` should use the `/api/media` route from protocol §12 instead.
+1. ~~Path parameter~~ **Decided: `:username`.** A (Jiyan) has chosen it to match the frontend route and the implemented `GET /api/users/{username}`; protocol §5 is updated to match. Julie (B) can still object in review.
+2. ~~Server-side resize~~ **Decided (A, 29.11): store the original, enforce only the 2 MB limit.** Resizing needs Pillow, which is a new dependency. Revisit if storage or page weight becomes a problem.
+3. ~~Two new error codes~~ **Decided: add `FILE_TOO_LARGE` (413) and `UNSUPPORTED_MEDIA_TYPE` (415)** to the code map in `app/errors.py`. Protocol §2.3 still needs them.
+4. ~~Avatar route~~ **Decided: keep `GET /api/users/:username/avatar`**, not `/api/media`. The `/api/media` route can be added later if files other than avatars need storage.
 5. Bio limit: 500 characters (proposed).

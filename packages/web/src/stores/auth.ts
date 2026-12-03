@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { authClient, useMocks } from '@/lib/auth'
+import { profileClient } from '@/lib/profile'
 import { realtimeClient as realtime } from '@/lib/ws'
 import type { LoginRequest, RegisterRequest } from '@/types/api'
 import type { User } from '@/types/models'
@@ -15,25 +16,30 @@ export type AuthStatus = 'unknown' | 'authenticated' | 'guest'
 type AuthState = {
   status: AuthStatus
   user: User | null
+  /** The signed-in user's avatar. Kept here so the header and profile page agree. */
+  avatarUrl: string | null
   restore: () => Promise<void>
   login: (input: LoginRequest) => Promise<void>
   register: (input: RegisterRequest) => Promise<void>
   logout: () => Promise<void>
+  setAvatarUrl: (avatarUrl: string | null) => void
 }
 
 export const useAuthStore = create<AuthState>()((set) => ({
   status: 'unknown',
   user: null,
+  avatarUrl: null,
 
   async restore() {
     try {
       const user = await authClient.me()
       set({ status: 'authenticated', user })
       startRealtime()
+      void loadAvatar(user.username, set)
     } catch {
       // Any failure counts as signed out for now. A broken API must not
       // leave the user stuck on a loading screen.
-      set({ status: 'guest', user: null })
+      set({ status: 'guest', user: null, avatarUrl: null })
     }
   },
 
@@ -41,6 +47,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
     const user = await authClient.login(input)
     set({ status: 'authenticated', user })
     startRealtime()
+    void loadAvatar(user.username, set)
   },
 
   // Registration never signs the user in (protocol D10).
@@ -53,10 +60,24 @@ export const useAuthStore = create<AuthState>()((set) => ({
     try {
       await authClient.logout()
     } finally {
-      set({ status: 'guest', user: null })
+      set({ status: 'guest', user: null, avatarUrl: null })
     }
   },
+
+  setAvatarUrl(avatarUrl) {
+    set({ avatarUrl })
+  },
 }))
+
+async function loadAvatar(username: string, set: (state: Partial<AuthState>) => void) {
+  try {
+    const profile = await profileClient.get(username)
+    set({ avatarUrl: profile.avatarUrl })
+  } catch {
+    // The header falls back to initials; a missing avatar is not an error.
+    set({ avatarUrl: null })
+  }
+}
 
 // Mock mode has no /ws endpoint, so connecting would only retry forever.
 function startRealtime() {
