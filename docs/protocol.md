@@ -157,7 +157,7 @@ Open decision: whether a rejected requester may ask again (currently allowed).
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/users/:id` | Public profile, respecting visibility |
+| `GET` | `/api/users/:username` | Public profile, respecting visibility. Keyed by username so it matches `/profile/:username` (decided 29.11, see [profile contract §7](handoff/profile-avatar-contract.md#7-open-decisions)) |
 | `PATCH` | `/api/users/me` | Update username, bio, locale |
 | `PUT` | `/api/users/me/avatar` | Upload or replace the avatar |
 | `DELETE` | `/api/users/me/avatar` | Reset to the default avatar |
