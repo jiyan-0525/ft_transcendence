@@ -42,7 +42,7 @@ describe('ProfilePage', () => {
     expect(await screen.findByRole('heading', { name: 'bob' })).toBeInTheDocument()
     expect(screen.getByText(/no bio yet/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /edit bio/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /upload picture/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /upload avatar/i })).not.toBeInTheDocument()
   })
 
   it('sends a friend request from another user’s profile', async () => {
@@ -86,7 +86,7 @@ describe('ProfilePage', () => {
     renderAt('alice')
     await screen.findByRole('heading', { name: 'alice' })
 
-    const input = screen.getByLabelText(/choose a profile picture/i)
+    const input = screen.getByLabelText(/choose an avatar image/i)
     fireEvent.change(input, {
       target: { files: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] },
     })
