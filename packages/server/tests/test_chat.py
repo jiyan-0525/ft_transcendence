@@ -110,3 +110,27 @@ def test_list_message(auth, account):
         assert len(response) == 4
 
 
+def test_list_conversations(auth, account):
+    anna, _ = auth
+    anna_id = login(anna, account)
+
+    with TestClient(app, base_url="https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        anna.post("/api/conversations", json={"user_id": ben_id})
+
+        with TestClient(app, base_url="https://testserver") as clara:
+            clara_id = login(clara, new_account())
+            befriend(anna, clara, clara_id)
+            anna.post("/api/conversations", json={"user_id": clara_id})
+
+            response = anna.get("/api/conversations")
+            assert response.status_code == 200
+            ids = []
+            for c in response.json():
+                ids.append(c["other_user_id"])
+            assert sorted(ids) == sorted([ben_id, clara_id])
+
+        ben_list = ben.get("/api/conversations").json()
+        assert len(ben_list) == 1
+        assert ben_list[0]["other_user_id"] == anna_id
