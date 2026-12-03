@@ -153,3 +153,27 @@ def test_unread_count(auth, account):
 
         assert anna.post(f"/api/conversations/{conv_id}/read").status_code == 204
         assert anna.get("/api/conversations").json()[0]["unread_count"] == 0
+
+
+def test_list_messages_before(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url="https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+
+        for text in ["eins", "zwei", "drei"]:
+            anna.post(f"/api/conversations/{conv_id}/messages", json={"body": text})
+
+        newest = anna.get(f"/api/conversations/{conv_id}/messages").json()[0]
+        assert newest["body"] == "drei"
+
+        older = anna.get(f"/api/conversations/{conv_id}/messages?before={newest['id']}").json()
+        bodies = []
+        for m in older:
+            bodies.append(m["body"])
+        assert bodies == ["zwei", "eins"]
+
+        assert anna.get(f"/api/conversations/{conv_id}/messages?before=999999").status_code == 404
