@@ -3,6 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import DbSession
+from app.comments import router as comments_router
 from app.auth import router as auth_router
 from app.config import settings
 from app.errors import install_error_handlers
@@ -15,6 +16,7 @@ app = FastAPI(title=settings.app_name)
 install_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(posts_router)
+app.include_router(comments_router)
 app.include_router(friends_router)
 app.include_router(users_router)
 

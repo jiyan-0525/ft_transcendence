@@ -47,7 +47,7 @@ The error envelope is:
 ```
 
 Stable codes: `INVALID_PAYLOAD`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`,
-`CONFLICT`, `RATE_LIMITED`, `INTERNAL`.
+`CONFLICT`, `FILE_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `RATE_LIMITED`, `INTERNAL`.
 
 FastAPI and validation errors use the same envelope. The response header `X-Request-ID` matches `error.requestId`. The React client exposes errors as `ApiError`.
 
@@ -198,7 +198,29 @@ All four routes require an active session. Create and update accept only `{"body
 | GET | `/api/posts` | 200 with a newest-first array. `limit` defaults to 30 and accepts 1–100. |
 | POST | `/api/posts` | 201 with the new post. The session supplies the author. |
 | PATCH | `/api/posts/{id}` | 200 with the updated post. Author only. |
-| DELETE | `/api/posts/{id}` | 204. Author, Moderator or Admin. |
+| DELETE | `/api/posts/{id}` | 204. Author, Moderator or Admin. Also deletes the post's image file and comments. |
+| POST | `/api/posts/photo` | Multipart: `file` (JPEG, PNG or WebP, up to 5 MB, checked by magic bytes) and optional `body` caption (up to 2,000 characters). 201 with the post. |
+| GET | `/api/posts/{id}/image` | Session required. The image with its content type, or 404 when the post has no image. |
+
+Posts return `image_url` (`/api/posts/{id}/image`, or `null` for text-only posts).
+
+### Implemented Week 2 profile, avatar and comments
+
+| Method | Route | Result |
+|---|---|---|
+| PATCH | `/api/users/me` | Body `{"bio": "..."}`. Up to 500 characters; blank becomes `null`. 200 with the profile. |
+| PUT | `/api/users/me/avatar` | Multipart `file` (JPEG, PNG or WebP, up to 2 MB). Replaces the old avatar. 200 with the profile. |
+| DELETE | `/api/users/me/avatar` | Back to the default avatar. 200 with the profile. |
+| GET | `/api/users/{username}/avatar` | Session required. The image, or 404 when there is none. |
+| GET | `/api/posts/{id}/comments` | Session required. Oldest-first, `limit` defaults to 50 (1–100). |
+| POST | `/api/posts/{id}/comments` | Body `{"body": "..."}`, 1–500 characters after trimming. 201 with the comment. |
+| DELETE | `/api/comments/{id}` | 204. Author, Moderator or Admin. |
+| PUT | `/api/posts/{id}/like` | Like a post. Repeating it changes nothing. 200 with the post. |
+| DELETE | `/api/posts/{id}/like` | Remove your like. Repeating it changes nothing. 200 with the post. |
+
+Posts also return `like_count` and `liked_by_me` (per viewer).
+
+Comments are nested under posts for now; the planned `/api/content/{id}/comments` route will replace this once shared content exists.
 
 ### Planned content API
 
