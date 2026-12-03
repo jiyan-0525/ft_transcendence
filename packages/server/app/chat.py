@@ -2,7 +2,7 @@ from datetime   import datetime
 from typing     import Annotated
 from fastapi    import APIRouter, Depends, HTTPException
 from pydantic   import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.auth       import DbSession, get_current_user, require_trusted_origin
 from app.friends    import find_friendship
@@ -20,7 +20,8 @@ class ConversationResponse(BaseModel):
     other_user_id: int
     other_username: str
     created_at: datetime
-
+    unread_count: int
+    
 MessageBody = Annotated[str, StringConstraints(strip_whitespace = True, min_length = 1, max_length = 2000)]
 
 class MessageInput(BaseModel):
@@ -48,6 +49,15 @@ def find_other_member(db: DbSession, conversation_id: int, user_id: int) -> int:
             ConversationMember.user_id != user_id,
         )
     )
+
+def count_unread(db: DbSession, conversation_id: int, user_id: int) -> int:
+    member = find_membership(db, conversation_id, user_id)
+    query = select(func.count()).select_from(Message).where(
+        Message.conversation_id == conversation_id, Message.sender_id != user_id,
+    )
+    if member.last_read_at is not None:
+        query = query.where(Message.created_at > member.last_read_at)
+    return(db.scalar(query))
 
 def find_conversation(db: DbSession, first_id: int, second_id: int) -> Conversation | None:
     mine = select(ConversationMember.conversation_id).where(ConversationMember.user_id == first_id)
@@ -82,7 +92,12 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
         ])
         db.commit()
         db.refresh(conv)
-    return(ConversationResponse(id = conv.id, other_user_id = other.id, other_username = other.username, created_at = conv.created_at,))
+    return(ConversationResponse(id = conv.id,
+                                other_user_id = other.id,
+                                other_username = other.username,
+                                created_at = conv.created_at,
+                                unread_count = count_unread(db, conv.id, user.id)
+                                ))
 
 
 @router.post("/{conversation_id}/messages", status_code = 201, dependencies = [Depends(require_trusted_origin)])
@@ -105,6 +120,7 @@ def message_response(msg: Message) -> MessageResponse:
         sender_id = msg.sender_id,
         body = msg.body,
         created_at = msg.created_at,
+        
     )
     )
 
@@ -137,5 +153,12 @@ def list_conversations(db: DbSession, user: CurrentUser) -> list[ConversationRes
             other_user_id = other.id,
             other_username = other.username,
             created_at = conv.created_at,
+            unread_count = count_unread(db, conversation_id, user.id),
         ))
     return(result)
+
+@router.post("/{conversation_id}/read", status_code = 204, dependencies=[Depends(require_trusted_origin)])
+def mark_read(conversation_id: int, db: DbSession, user: CurrentUser) -> None:
+    member = find_membership(db, conversation_id, user.id)
+    member.last_read_at = func.now()
+    db.commit()
