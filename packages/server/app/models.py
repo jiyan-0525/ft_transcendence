@@ -32,6 +32,12 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(50), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
 
+    bio: Mapped[str | None] = mapped_column(String(500))
+    avatar_path: Mapped[str | None] = mapped_column(Text)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
     role: Mapped[str] = mapped_column(
         String(16),
         server_default="USER",

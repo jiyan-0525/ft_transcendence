@@ -170,7 +170,7 @@ export async function request<T>(
       credentials: 'include',
       headers: {
         Accept: 'application/json',
-        ...(init.body !== undefined
+        ...(typeof init.body === 'string'
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...headers,
@@ -238,6 +238,13 @@ export async function request<T>(
   return body as T
 }
 
+/** FormData goes out as-is (multipart); everything else is sent as JSON. */
+function serializeBody(body: unknown): BodyInit | undefined {
+  if (body === undefined) return undefined
+  if (body instanceof FormData) return body
+  return JSON.stringify(body)
+}
+
 export const api = {
   get: <T>(path: string, options?: RequestOptions) =>
     request<T>(path, { ...options, method: 'GET' }),
@@ -246,21 +253,21 @@ export const api = {
     request<T>(path, {
       ...options,
       method: 'POST',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializeBody(body),
     }),
 
   put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>(path, {
       ...options,
       method: 'PUT',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializeBody(body),
     }),
 
   patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>(path, {
       ...options,
       method: 'PATCH',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializeBody(body),
     }),
 
   delete: <T>(path: string, options?: RequestOptions) =>

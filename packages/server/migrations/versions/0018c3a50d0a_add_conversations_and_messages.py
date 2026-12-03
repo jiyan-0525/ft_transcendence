@@ -1,7 +1,7 @@
 """add conversations and messages
 
 Revision ID: 0018c3a50d0a
-Revises: 8e808924404d
+Revises: 82fceb7997de
 Create Date: 2026-11-25 15:14:45.459629
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '0018c3a50d0a'
-down_revision: Union[str, Sequence[str], None] = '8e808924404d'
+down_revision: Union[str, Sequence[str], None] = '82fceb7997de'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
