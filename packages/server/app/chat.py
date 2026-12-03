@@ -41,6 +41,13 @@ def find_membership(db: DbSession, conversation_id: int, user_id: int) -> Conver
         raise HTTPException(404, "Conversation not found")
     return(member)
 
+def find_other_member(db: DbSession, conversation_id: int, user_id: int) -> int:
+    return db.scalar(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id,
+            ConversationMember.user_id != user_id,
+        )
+    )
 
 def find_conversation(db: DbSession, first_id: int, second_id: int) -> Conversation | None:
     mine = select(ConversationMember.conversation_id).where(ConversationMember.user_id == first_id)
@@ -81,11 +88,7 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
 @router.post("/{conversation_id}/messages", status_code = 201, dependencies = [Depends(require_trusted_origin)])
 def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: CurrentUser, ) -> MessageResponse:
     find_membership(db, conversation_id, user.id)
-    other_id = db.scalar(
-        select(ConversationMember.user_id).where(ConversationMember.conversation_id == conversation_id,
-        ConversationMember.user_id != user.id,
-        )
-    )
+    other_id = find_other_member(db, conversation_id, user.id)
     if find_friendship(db, user.id, other_id) is None:
         raise HTTPException(403, "You can only message your friends.")
 
@@ -118,4 +121,21 @@ def list_messages(conversation_id: int, user: CurrentUser, db: DbSession ) -> li
     for m in messages:
         result.append(message_response(m))
     return result
-        
+
+@router.get("")
+def list_conversations(db: DbSession, user: CurrentUser) -> list[ConversationResponse]:
+    conversation_ids = db.scalars(
+        select(ConversationMember.conversation_id).where(ConversationMember.user_id == user.id)
+    )
+
+    result = []
+    for conversation_id in conversation_ids:
+        conv = db.get(Conversation, conversation_id)
+        other  = db.get(User, find_other_member(db,conversation_id, user.id))
+        result.append(ConversationResponse(
+            id = conv.id,
+            other_user_id = other.id,
+            other_username = other.username,
+            created_at = conv.created_at,
+        ))
+    return(result)
