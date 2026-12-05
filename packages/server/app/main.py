@@ -1,3 +1,6 @@
+from contextlib import asynccontextmanager
+import anyio
+
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,7 +19,18 @@ from app.realtime import router as realtime_router
 from app.profiles import router as profiles_router
 
 
-app = FastAPI(title=settings.app_name)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from app.media_lifecycle import cleanup_loop
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(cleanup_loop)
+        try:
+            yield
+        finally:
+            tasks.cancel_scope.cancel()
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 install_error_handlers(app)
 app.include_router(chat_router)
 app.include_router(comments_router)
