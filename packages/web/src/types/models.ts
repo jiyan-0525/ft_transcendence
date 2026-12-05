@@ -11,4 +11,6 @@ export type User = {
   role: UserRole
   isActive: boolean
   createdAt: Date
+  avatarUrl?: string | null
+  publicId?: string | null
 }

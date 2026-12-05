@@ -1,8 +1,12 @@
+import MessagesPage from './pages/MessagesPage'
+import NotificationsPage from './pages/NotificationsPage'
 import type { RouteObject } from 'react-router-dom'
 import AppShell from './components/layout/AppShell'
 import AuthLayout from './components/layout/AuthLayout'
 import DesignSystemPage from './pages/DesignSystemPage'
 import FeedPage from './pages/FeedPage'
+import ProfilePage from './pages/ProfilePage'
+import ProfileEditPage from './pages/ProfileEditPage'
 import FriendsPage from './pages/FriendsPage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
@@ -54,11 +58,11 @@ export const routes: RouteObject[] = [
 
       {
         path: 'profile/:username',
-        element: (
-          <RequireAuth>
-            <ProfilePage />
-          </RequireAuth>
-        ),
+        element: <RequireAuth><ProfilePage /></RequireAuth>,
+      },
+      {
+        path: 'profile/:username/edit',
+        element: <RequireAuth><ProfileEditPage /></RequireAuth>,
       },
       {
         path: 'friends',
@@ -68,36 +72,8 @@ export const routes: RouteObject[] = [
           </RequireAuth>
         ),
       },
-      {
-        path: 'messages',
-        element: (
-          <RequireAuth>
-            {planned(
-              'Messages',
-              'Persistent one-to-one chat with real-time delivery.',
-            )}
-          </RequireAuth>
-        ),
-      },
-      {
-        path: 'messages',
-        element: (
-          <RequireAuth>
-            {planned(
-              'Messages',
-              'Persistent one-to-one chat with real-time delivery.',
-            )}
-          </RequireAuth>
-        ),
-      },
-      {
-        path: 'messages/:conversationId',
-        element: (
-          <RequireAuth>
-            {planned('Conversation', 'Message history and live updates.')}
-          </RequireAuth>
-        ),
-      },
+      { path: 'messages', element: <RequireAuth><MessagesPage /></RequireAuth> },
+      { path: 'messages/:conversationId', element: <RequireAuth><MessagesPage /></RequireAuth> },
       {
         path: 'communities',
         element: planned(
@@ -145,17 +121,7 @@ export const routes: RouteObject[] = [
         path: 'marketplace/:id',
         element: planned('Listing', 'Listing details and seller contact.'),
       },
-      {
-        path: 'notifications',
-        element: (
-          <RequireAuth>
-            {planned(
-              'Notifications',
-              'Unread count, read state and links to relevant content.',
-            )}
-          </RequireAuth>
-        ),
-      },
+      { path: 'notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
       {
         path: 'search',
         element: planned(

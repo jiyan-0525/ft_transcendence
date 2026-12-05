@@ -2,22 +2,27 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
-from app.models import Post, User
+from app.models import Post, User, MediaFile, PostLike
+from app.notifications import notify
 from app.permissions import require_owner, require_role
+from app.visibility import post_read_condition
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
-PostBody = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+PostBody = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
 class PostInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    body: PostBody
+    body: PostBody = ""
+    media_ids: list[int] | None = Field(default=None, max_length=1)
 
 
 class PostResponse(BaseModel):
@@ -26,13 +31,30 @@ class PostResponse(BaseModel):
     author_username: str
     body: str
     created_at: datetime
+    author_avatar_url: str | None
+    media: list[dict]
+    like_count: int = 0
+    liked_by_me: bool = False
 
 
-def post_response(post: Post, username: str) -> PostResponse:
+def post_response(post: Post, author: User, db: DbSession, viewer_id: int | None = None) -> PostResponse:
+    media = db.get(MediaFile, post.media_id) if post.media_id else None
     return PostResponse(
-        id=post.id, author_id=post.author_id, author_username=username,
-        body=post.body, created_at=post.created_at,
+        id=post.id, author_id=post.author_id, author_username=author.username,
+        body=post.body, created_at=post.created_at, author_avatar_url=author.avatar_url,
+        like_count=db.scalar(select(func.count()).select_from(PostLike).where(PostLike.post_id == post.id)),
+        liked_by_me=db.scalar(select(PostLike.id).where(PostLike.post_id == post.id, PostLike.user_id == (viewer_id or author.id))) is not None,
+        media=[{'id': media.id, 'url': f'/api/media/{media.id}', 'content_type': media.content_type}] if media else [],
     )
+
+
+def owned_media_id(body: PostInput, db: DbSession, user: User) -> int | None:
+    if not body.media_ids:
+        return None
+    media = db.get(MediaFile, body.media_ids[0])
+    if media is None or media.owner_id != user.id:
+        raise HTTPException(404, 'Image not found.')
+    return media.id
 
 
 def find_post(db: DbSession, post_id: int) -> Post:
@@ -49,30 +71,38 @@ def list_posts(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> list[PostResponse]:
     rows = db.execute(
-        select(Post, User.username)
+        select(Post, User)
         .join(User, Post.author_id == User.id)
+        .where(post_read_condition(user.id))
         .order_by(Post.created_at.desc(), Post.id.desc())
         .limit(limit)
     )
-    return [post_response(post, username) for post, username in rows]
+    return [post_response(post, author, db, user.id) for post, author in rows]
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def create_post(body: PostInput, db: DbSession, user: CurrentUser) -> PostResponse:
-    post = Post(author_id=user.id, body=body.body)
+    media_id = owned_media_id(body, db, user)
+    if not body.body and media_id is None:
+        raise HTTPException(422, 'Add text or one image.')
+    post = Post(author_id=user.id, body=body.body, media_id=media_id)
     db.add(post)
     db.commit()
     db.refresh(post)
-    return post_response(post, user.username)
+    return post_response(post, user, db)
 
 
 @router.patch("/{post_id}", dependencies=[Depends(require_trusted_origin)])
 def update_post(post_id: int, body: PostInput, db: DbSession, user: CurrentUser) -> PostResponse:
     post = find_post(db, post_id)
     require_owner(user, post.author_id)
+    media_id = owned_media_id(body, db, user) if body.media_ids is not None else post.media_id
+    if not body.body and media_id is None:
+        raise HTTPException(422, 'Add text or one image.')
+    post.media_id = media_id
     post.body = body.body
     db.commit()
-    return post_response(post, user.username)
+    return post_response(post, user, db)
 
 
 @router.delete("/{post_id}", status_code=204, dependencies=[Depends(require_trusted_origin)])
@@ -82,3 +112,32 @@ def delete_post(post_id: int, db: DbSession, user: CurrentUser) -> None:
         require_role(user, "MODERATOR", "ADMIN")
     db.delete(post)
     db.commit()
+
+
+def find_readable_post(db: DbSession, post_id: int, viewer_id: int) -> Post:
+    post = db.scalar(select(Post).where(Post.id == post_id, post_read_condition(viewer_id)))
+    if post is None:
+        raise HTTPException(404, "Post not found.")
+    return post
+
+
+@router.put("/{post_id}/like", dependencies=[Depends(require_trusted_origin)])
+def like_post(post_id: int, db: DbSession, user: CurrentUser) -> PostResponse:
+    post = find_readable_post(db, post_id, user.id)
+    already = db.scalar(select(PostLike.id).where(PostLike.post_id == post_id, PostLike.user_id == user.id))
+    if already is None:
+        db.add(PostLike(post_id=post_id, user_id=user.id))
+        notify(db, post.author_id, user.id, "post_liked", post_id)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+    return post_response(post, db.get(User, post.author_id), db, user.id)
+
+
+@router.delete("/{post_id}/like", dependencies=[Depends(require_trusted_origin)])
+def unlike_post(post_id: int, db: DbSession, user: CurrentUser) -> PostResponse:
+    post = find_readable_post(db, post_id, user.id)
+    db.query(PostLike).filter(PostLike.post_id == post_id, PostLike.user_id == user.id).delete()
+    db.commit()
+    return post_response(post, db.get(User, post.author_id), db, user.id)

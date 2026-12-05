@@ -54,7 +54,7 @@ def test_registration_login_restore_and_logout(auth, account):
     assert "set-cookie" not in response.headers
     user = response.json()
     assert user["role"] == "USER"
-    assert set(user) == {"id", "email", "username", "role", "is_active", "created_at"}
+    assert set(user) == {"id", "email", "username", "role", "is_active", "created_at", "avatar_url", "public_id"}
     assert client.get("/api/auth/me").status_code == 401
 
     response = client.post("/api/auth/login", json=credentials(account))
@@ -181,6 +181,9 @@ def test_post_ownership_and_moderation(auth, account):
         assert other.post("/api/auth/login", json=credentials(other_account)).status_code == 200
         assert other.patch(path, json={"body": "Other edit"}).status_code == 403
         assert other.delete(path).status_code == 403
+        other_user_id = other.get("/api/auth/me").json()["id"]
+        request_id = owner.post("/api/friends/requests", json={"user_id": other_user_id}).json()["id"]
+        assert other.post(f"/api/friends/requests/{request_id}/accept").status_code == 200
         assert {row["id"]: row["body"] for row in other.get("/api/posts").json()}[
             post["id"]
         ] == "Updated text"

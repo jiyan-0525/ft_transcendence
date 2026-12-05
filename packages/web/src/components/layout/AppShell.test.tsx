@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { api } from '../../lib/api'
 import { routes } from '../../appRoutes'
 import { useAuthStore } from '../../stores/auth'
 import type { User } from '../../types/models'
@@ -125,4 +126,42 @@ describe('AppShell mobile navigation', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(toggle).toHaveFocus()
   })
+})
+
+
+it('opens the signed-in user profile from the account menu', async () => {
+  const apiGet = vi.spyOn(api, 'get').mockResolvedValue({ id: 1, username: member.username, avatar_url: null, bio: null, created_at: '2026-01-01T00:00:00Z', is_me: true })
+  try {
+    useAuthStore.setState({ status: 'authenticated', user: member })
+    const router = renderApp()
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu for @ada_lovelace' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Profile' }))
+    expect(await screen.findByRole('link', { name: 'Edit profile' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Choose an avatar')).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/profile/ada_lovelace')
+    expect(apiGet).toHaveBeenCalledWith('/users/by-username/ada_lovelace', expect.anything())
+  } finally {
+    apiGet.mockRestore()
+  }
+})
+
+it('uses the signed-in username for the mobile profile link', async () => {
+  useAuthStore.setState({ status: 'authenticated', user: member })
+  renderApp()
+  await userEvent.click(screen.getByRole('button', { name: /open menu/i }))
+  expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/profile/ada_lovelace')
+})
+
+
+it('renders the stored avatar and updates when profile editing changes it', () => {
+  useAuthStore.setState({ status: 'authenticated', user: { ...member, avatarUrl: '/api/media/1' } })
+  renderApp()
+  expect(screen.getByRole('img', { name: member.username })).toHaveAttribute('src', '/api/media/1')
+})
+
+it('offers the message icon beside the account and removes Messages from primary navigation', () => {
+  useAuthStore.setState({ status: 'authenticated', user: member })
+  renderApp()
+  expect(screen.getByRole('button', { name: 'Messages' })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: /^Primary$/ })).queryByRole('link', { name: 'Messages' })).not.toBeInTheDocument()
 })

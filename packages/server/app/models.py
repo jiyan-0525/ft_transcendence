@@ -15,6 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.user_ids import new_public_id
 
 
 class User(Base):
@@ -28,6 +29,20 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(19), unique=True, default=new_public_id)
+    avatar_media_id: Mapped[int | None] = mapped_column(
+        ForeignKey("media_files.id", name="fk_users_avatar_media_id", ondelete="SET NULL", use_alter=True), index=True
+    )
+    bio: Mapped[str | None] = mapped_column(String(500))
+    # Retain columns from master/#29 for migration compatibility; new uploads
+    # use avatar_media_id/media_id and the shared media store.
+    avatar_path: Mapped[str | None] = mapped_column(Text)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def avatar_url(self) -> str | None:
+        return f"/api/media/{self.avatar_media_id}" if self.avatar_media_id else None
+
     email: Mapped[str] = mapped_column(String(254), unique=True)
     username: Mapped[str] = mapped_column(String(50), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
@@ -83,6 +98,8 @@ class Post(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    media_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", name="fk_posts_media_id", ondelete="RESTRICT"), index=True)
+    image_path: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str] = mapped_column(String(2000))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -150,3 +167,90 @@ class Friendship(Base):
     created_at: Mapped[datetime] =mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class MediaFile(Base):
+    __tablename__ = "media_files"
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0", name="ck_media_files_size"),
+        CheckConstraint("width > 0 AND height > 0", name="ck_media_files_dimensions"),
+        CheckConstraint("content_type IN ('image/jpeg', 'image/png', 'image/webp')", name="ck_media_files_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(64), unique=True)
+    content_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column()
+    width: Mapped[int] = mapped_column()
+    height: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Comment(Base):
+    __tablename__ = "comments"
+    __table_args__ = (Index("ix_comments_post_id_id", "post_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    body: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class PostLike(Base):
+    __tablename__ = "post_likes"
+    __table_args__ = (
+        UniqueConstraint("post_id", "user_id", name="uq_post_likes_post_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+    server_default=func.now()
+    )
+
+class ConversationMember(Base):
+    __tablename__ = "conversation_members"
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete ="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete = "CASCADE"), primary_key=True, index=True
+    )
+
+    last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_conversation_created_id", "conversation_id", "created_at", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete = "CASCADE")
+    )
+    sender_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete = "CASCADE")
+    )
+    body: Mapped[str] = mapped_column(String(2000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Notification(Base):
+    __tablename__ = 'notifications'
+    __table_args__ = (Index('ix_notifications_recipient_id_id', 'recipient_id', 'id'),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'))
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'))
+    kind: Mapped[str] = mapped_column(String(32))
+    resource_id: Mapped[int] = mapped_column()
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
