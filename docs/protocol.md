@@ -1,6 +1,6 @@
 # Client–Server Protocol (Draft v0.2)
 
-**Status:** health, database readiness, session authentication, the text-post API and friendships reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
+**Status:** health, database readiness, session authentication, the text-post API, friendships and the chat REST API reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
 
 **Stack:** React 19 + TypeScript frontend (React Router 7, Zustand 5, TanStack
 Query 5); Python 3.12 + FastAPI backend; PostgreSQL with SQLAlchemy 2.0 and
@@ -259,16 +259,29 @@ The first version has no payment, shipping, refund, order or review endpoints.
 
 ## 10. Chat
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/api/conversations` | Conversations with unread counts |
-| `POST` | `/api/conversations` | Start a conversation with one user |
-| `GET` | `/api/conversations/:id/messages` | Paginated history (cursor) |
-| `POST` | `/api/conversations/:id/messages` | Persist a message and push it |
-| `POST` | `/api/conversations/:id/read` | Advance the read cursor |
+All routes require an active session. The session supplies the acting user and the message sender. Writes also pass the trusted-origin check. Routes live in `packages/server/app/chat.py`.
 
-Only conversation members may read or write. The server derives the sender from
-the session.
+A conversation is between exactly two users. It contains `id`, `other_user_id`, `other_username`, `created_at` and `unread_count`. A message contains `id`, `conversation_id`, `sender_id`, `body` and `created_at`.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/conversations` | 200 with an array of my conversations. Empty array if none. |
+| POST | `/api/conversations` | Body `{ "user_id": 7 }`. 201 with the conversation. Returns the existing one if the pair already has one. |
+| GET | `/api/conversations/{id}/messages` | 200 with up to 50 messages, newest first. `?before={message_id}` returns the 50 older than that message. |
+| POST | `/api/conversations/{id}/messages` | Body `{ "body": "..." }`. 201 with the message. |
+| POST | `/api/conversations/{id}/read` | 204. Marks everything up to now as read. |
+
+Rules:
+
+- Only friends may start a conversation or send a message → otherwise `403`. Friendship is checked again on every send.
+- After a friendship ends, both members can still read the history but cannot send (`403`).
+- Not a member, or the conversation does not exist → `404`. The response does not reveal whether the conversation exists.
+- Starting a conversation with yourself → `422`. Unknown user → `404`.
+- `body` is trimmed and must be 1–2000 characters → otherwise `422`.
+- A `before` cursor that is unknown or belongs to another conversation → `404`. An empty array means the start of the history.
+- `unread_count` counts messages from the other member that are newer than my last `read` call. My own messages never count.
+
+Live delivery and typing indicators come with the WebSocket (§14). Until then the client reloads to see new messages.
 
 ---
 
