@@ -386,3 +386,18 @@ is pushed.
 image bytes. Both require a session. See [media handoff](handoff/media-frontend.md)
 for formats, limits, errors and the boundary for future avatar/post bindings.
 The general media/search table above remains the planned full domain API.
+
+## Implemented Profile/WebSocket increment
+
+Authenticated Profile reads, own-avatar bind/reset, checked avatar media reads,
+and `/ws` session/origin validation with ping/pong are implemented. Domain chat
+and notifications frames above remain planned. See [current guide](handoff/websocket-foundation.md).
+
+## Week 2 media-branch integration candidate (2026-12-03)
+
+The integration branch reuses PR #29 comments/likes and PR #31 chat REST while
+retaining shared `/api/media` bindings and friends-only post visibility. The
+notification inbox and cross-module acceptance steps are described in
+[`handoff/week-2-integration.md`](handoff/week-2-integration.md).
+This candidate does not change the realtime event contract; chat and notifications
+currently require refresh until Jinks integrates live delivery.

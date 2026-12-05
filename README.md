@@ -144,3 +144,8 @@ These uses describe the work covered by the current development discussions. The
 The authenticated image storage API and integration example are documented in
 [the media handoff](docs/handoff/media-frontend.md). This delivery provides private
 uploads and owner previews; shared avatar/post access requires a domain binding.
+
+### Profile avatars and WebSocket foundation
+
+See [the Profile and WebSocket guide](docs/handoff/websocket-foundation.md) for
+browser checks, avatar binding, session cleanup and the Jinks transport API.

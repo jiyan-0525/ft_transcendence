@@ -62,24 +62,25 @@ def get_current_user(db: DbSession, token: SessionToken = None) -> User:
     dependencies=[Depends(require_trusted_origin)],
 )
 def register(body: RegisterRequest, db: DbSession) -> User:
-    user = User(
-        email=body.email,
-        username=body.username,
-        password_hash=hash_password(body.password.get_secret_value()),
-    )
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        if getattr(exc.orig, "sqlstate", None) == "23505":
-            constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-            if constraint == "users_email_key":
-                raise HTTPException(409, "This email is already registered.") from exc
-            if constraint == "users_username_key":
-                raise HTTPException(409, "This username is already taken.") from exc
-        raise
-    return user
+    for attempt in range(3):
+        user = User(email=body.email, username=body.username,
+                    password_hash=hash_password(body.password.get_secret_value()))
+        db.add(user)
+        try:
+            db.commit()
+            return user
+        except IntegrityError as exc:
+            db.rollback()
+            if getattr(exc.orig, "sqlstate", None) == "23505":
+                constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                if constraint == "users_public_id_key" and attempt < 2:
+                    continue
+                if constraint == "users_email_key":
+                    raise HTTPException(409, "This email is already registered.") from exc
+                if constraint == "users_username_key":
+                    raise HTTPException(409, "This username is already taken.") from exc
+            raise
+
 
 
 @router.post(

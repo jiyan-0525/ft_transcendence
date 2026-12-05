@@ -4,6 +4,7 @@ import { Avatar, Dropdown } from '@/components/ui'
 import type { DropdownItem } from '@/components/ui'
 import { selectIsAdmin, useAuthStore } from '@/stores/auth'
 import { useDocumentTitle } from '@/lib/documentTitle'
+import ChatMenu from '@/components/chat/ChatMenu'
 import Brand from './Brand'
 import Footer from './Footer'
 
@@ -27,7 +28,6 @@ const channels: NavItem[] = [
   { to: '/blog', label: 'Blog' },
   { to: '/events', label: 'Events' },
   { to: '/marketplace', label: 'Marketplace' },
-  { to: '/messages', label: 'Messages' },
   { to: '/notifications', label: 'Notifications' },
   { to: '/search', label: 'Search' },
 ]
@@ -38,7 +38,6 @@ const guestLinks: NavItem[] = [
 ]
 
 const memberLinks: NavItem[] = [
-  { to: '/profile/me', label: 'Profile', desktopOnly: true },
   { to: '/settings', label: 'Settings', desktopOnly: true },
 ]
 
@@ -89,14 +88,15 @@ export default function AppShell() {
   const isAdmin = useAuthStore(selectIsAdmin)
 
   const isSignedIn = status === 'authenticated'
+  const profilePath = user ? `/profile/${encodeURIComponent(user.username)}` : '/login'
 
   useDocumentTitle(location.pathname)
   const accountLinks: NavItem[] = isSignedIn
-    ? [...memberLinks, ...(isAdmin ? [adminLink] : [])]
+    ? [{ to: profilePath, label: 'Profile', desktopOnly: true }, ...memberLinks, ...(isAdmin ? [adminLink] : [])]
     : guestLinks
 
   const accountMenuItems: DropdownItem[] = [
-    { label: 'Profile', onSelect: () => navigate('/profile/me') },
+    { label: 'Profile', onSelect: () => navigate(profilePath) },
     { label: 'Settings', onSelect: () => navigate('/settings') },
     ...(isAdmin
       ? [{ label: 'Admin', onSelect: () => navigate('/admin') }]
@@ -147,42 +147,45 @@ export default function AppShell() {
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:h-16 sm:py-0">
           <Brand />
 
-          {/* Desktop account links */}
-          <nav aria-label="Account" className="hidden sm:block">
-            <ul className="flex items-center gap-1">
-              {isSignedIn && user ? (
-                <li>
-                  <Dropdown
-                    align="end"
-                    triggerLabel={`Account menu for @${user.username}`}
-                    trigger={
-                      <>
-                        <Avatar name={user.username} size="sm" status="online" />
-                        <span className="hidden text-ink-muted md:inline">
-                          @{user.username}
-                        </span>
-                      </>
-                    }
-                    items={accountMenuItems}
-                  />
-                </li>
-              ) : (
-                guestLinks.map((item) => (
-                  <li key={item.to}>
-                    <NavLink
-                      to={item.to}
-                      className={
-                        item.to === '/register' ? ctaLinkClass : navLinkClass
+          <div className="ml-auto flex items-center gap-2">
+            {isSignedIn && user && <ChatMenu key={user.id} />}
+            {/* Desktop account links */}
+            <nav aria-label="Account" className={isSignedIn ? 'block' : 'hidden sm:block'}>
+              <ul className="flex items-center gap-1">
+                {isSignedIn && user ? (
+                  <li>
+                    <Dropdown
+                      align="end"
+                      triggerLabel={`Account menu for @${user.username}`}
+                      trigger={
+                        <>
+                          <Avatar name={user.username} src={user.avatarUrl ?? undefined} size="sm" />
+                          <span className="hidden text-ink-muted md:inline">
+                            @{user.username}
+                          </span>
+                        </>
                       }
-                    >
-                      {item.label}
-                    </NavLink>
+                      items={accountMenuItems}
+                    />
                   </li>
-                ))
-              )}
-            </ul>
-          </nav>
+                ) : (
+                  guestLinks.map((item) => (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        className={
+                          item.to === '/register' ? ctaLinkClass : navLinkClass
+                        }
+                      >
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </nav>
 
+          </div>
           {/* Mobile toggle */}
           <button
             ref={menuButtonRef}

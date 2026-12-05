@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     database_url: SecretStr
     auth_session_hours: int = Field(default=24, gt=0)
     auth_allowed_origin: str | None = None
+    ws_session_check_seconds: float = Field(default=5, gt=0)
+    ws_idle_seconds: float = Field(default=90, gt=0)
+    ws_max_message_bytes: int = Field(default=16384, gt=0)
     media_root: Path = ROOT_DIR / "data" / "uploads"
     media_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     media_max_pixels: int = Field(default=20_000_000, gt=0)

@@ -10,10 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.config import settings
-from app.models import MediaFile, User
+from app.models import MediaFile, User, Post
+from app.visibility import post_read_condition
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -106,8 +108,10 @@ def upload_image(file: UploadFile, db: DbSession, user: CurrentUser) -> MediaRes
 @router.get("/{media_id}")
 def read_image(media_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     row = db.get(MediaFile, media_id)
-    # Uploaded files are private until a domain implements a checked binding.
-    if row is None or row.owner_id != user.id:
+    # Profile avatars are visible to logged-in users; post images follow the feed.
+    shared_avatar = db.scalar(select(User.id).where(User.avatar_media_id == media_id).limit(1))
+    shared_post = db.scalar(select(Post.id).where(Post.media_id == media_id, post_read_condition(user.id)).limit(1))
+    if row is None or (row.owner_id != user.id and shared_avatar is None and shared_post is None):
         raise HTTPException(404, "Image not found.")
     path = media_path(row.storage_key)
     if not path.is_file():

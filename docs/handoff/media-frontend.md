@@ -1,3 +1,6 @@
+> Updated by the Profile/WebSocket increment: avatars now have a checked user binding.
+> See [the current integration guide](websocket-foundation.md); the original delivery below describes the storage baseline.
+
 # Shared image storage — first delivery
 
 Implemented: authenticated multipart upload, validated/re-encoded JPEG/PNG/WebP,

@@ -4,19 +4,29 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import DbSession
 from app.auth import router as auth_router
+from app.chat import router as chat_router
+from app.comments import router as comments_router
+from app.notifications import router as notifications_router
 from app.config import settings
 from app.errors import install_error_handlers
 from app.posts import router as posts_router
 from app.media import router as media_router
 from app.friends import router as friends_router
+from app.realtime import router as realtime_router
+from app.profiles import router as profiles_router
 
 
 app = FastAPI(title=settings.app_name)
 install_error_handlers(app)
+app.include_router(chat_router)
+app.include_router(comments_router)
+app.include_router(notifications_router)
 app.include_router(media_router)
 app.include_router(auth_router)
 app.include_router(posts_router)
 app.include_router(friends_router)
+app.include_router(realtime_router)
+app.include_router(profiles_router)
 
 
 @app.get("/api/health")

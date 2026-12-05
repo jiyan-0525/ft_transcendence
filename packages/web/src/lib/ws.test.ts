@@ -126,3 +126,31 @@ describe('WebSocketClient', () => {
     expect(() => client.close()).not.toThrow()
   })
 })
+it('registers only one native handler', () => {
+  const spy = vi.spyOn(FakeWebSocket.prototype, 'addEventListener')
+  const client = new WebSocketClient('ws://example.test/ws')
+  client.connect()
+  vi.advanceTimersByTime(1)
+  expect(spy).not.toHaveBeenCalled()
+  client.close()
+  spy.mockRestore()
+})
+
+it('stops retrying an expired session', () => {
+  const client = new WebSocketClient('ws://example.test/ws', { reconnectBaseMs: 10 })
+  client.connect()
+  vi.advanceTimersByTime(1)
+  FakeWebSocket.instances[0]!.onclose?.(new CloseEvent('close', { code: 4401 }))
+  vi.advanceTimersByTime(1000)
+  expect(client.state).toBe('closed')
+  expect(FakeWebSocket.instances).toHaveLength(1)
+})
+
+it('ignores delayed events after disconnect', () => {
+  const client = new WebSocketClient('ws://example.test/ws')
+  client.connect()
+  const delayed = FakeWebSocket.instances[0]!.onopen
+  client.disconnect()
+  delayed?.(new Event('open'))
+  expect(client.state).toBe('closed')
+})

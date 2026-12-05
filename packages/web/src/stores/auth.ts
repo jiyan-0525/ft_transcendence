@@ -19,11 +19,14 @@ type AuthState = {
   login: (input: LoginRequest) => Promise<void>
   register: (input: RegisterRequest) => Promise<void>
   logout: () => Promise<void>
+  updateAvatar: (userId: number, url: string | null) => void
 }
 
 export const useAuthStore = create<AuthState>()((set) => ({
   status: 'unknown',
   user: null,
+  updateAvatar: (userId, url) => set((state) => state.user?.id === userId
+    ? { user: { ...state.user, avatarUrl: url } } : {}),
 
   async restore() {
     try {
@@ -31,6 +34,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
       set({ status: 'authenticated', user })
       startRealtime()
     } catch {
+      realtime.disconnect()
       // Any failure counts as signed out for now. A broken API must not
       // leave the user stuck on a loading screen.
       set({ status: 'guest', user: null })

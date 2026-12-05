@@ -66,6 +66,7 @@ def test_upload_read_and_isolation(auth, account, fmt, mime):
 def test_reject_bad_files_and_limits(auth, account, monkeypatch):
     client, db = auth
     sign_in(client, account)
+    before_count = db.scalar(select(func.count()).select_from(MediaFile))
     for payload in (b'', b'<svg onload="alert(1)"/>', b'not an image', image_bytes()[:25]):
         result = client.post('/api/media', files={'file': ('fake.png', payload, 'image/png')})
         assert result.status_code == 415
@@ -76,7 +77,7 @@ def test_reject_bad_files_and_limits(auth, account, monkeypatch):
     monkeypatch.setattr(settings, 'media_max_pixels', 20_000_000)
     monkeypatch.setattr(settings, 'media_max_bytes', 10)
     assert client.post('/api/media', files={'file': ('a.png', image_bytes())}).status_code == 413
-    assert db.scalar(select(func.count()).select_from(MediaFile)) == 0
+    assert db.scalar(select(func.count()).select_from(MediaFile)) == before_count
     assert not settings.media_root.exists()
 
 
