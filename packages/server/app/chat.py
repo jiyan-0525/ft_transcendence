@@ -120,7 +120,7 @@ def message_response(msg: Message) -> MessageResponse:
         sender_id = msg.sender_id,
         body = msg.body,
         created_at = msg.created_at,
-        
+
     )
     )
 

@@ -29,6 +29,8 @@ export type UserResponse = {
   role: UserRole
   is_active: boolean
   created_at: string
+  avatar_url?: string | null
+  public_id?: string
 }
 
 /** Stable error codes from protocol.md §2.3. */

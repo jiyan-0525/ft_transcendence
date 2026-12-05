@@ -82,8 +82,6 @@ The source of truth is `packages/server/app/models.py` and the migration under
 
 ### `posts`
 
-Migration `88fd3dcf3c30` creates users and sessions. The Week 1 revision `b3080df2fc01` adds the standalone text-post table.
-
 | Field | Storage |
 |---|---|
 | `id` | Integer primary key |

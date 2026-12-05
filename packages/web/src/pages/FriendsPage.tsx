@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { useStartChat } from '@/lib/chat'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '@/lib/api'
 import {
@@ -18,6 +20,7 @@ type FriendRequest = {
   requester_username: string
   addressee_id: number
   addressee_username: string
+  addressee_public_id?: string
   status: FriendRequestStatus
   created_at: string
 }
@@ -30,10 +33,12 @@ type FriendRequestList = {
 type Friend = {
   user_id: number
   username: string
+  public_id?: string
   since: string
 }
 
 export default function FriendsPage() {
+  const chat = useStartChat()
   const [friendRequests, setFriendRequests] = useState<FriendRequestList>({
     incoming: [],
     outgoing: [],
@@ -41,8 +46,9 @@ export default function FriendsPage() {
   const [friends, setFriends] = useState<Friend[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [username, setUsername] = useState('')
+  const [identifierInput, setIdentifierInput] = useState('')
   const [loadError, setLoadError] = useState('')
+  const [success, setSuccess] = useState('')
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
@@ -69,13 +75,15 @@ export default function FriendsPage() {
     return () => controller.abort()
   }, [loadData])
 
-  async function runAction(action: () => Promise<unknown>) {
+  async function runAction(action: () => Promise<unknown>, message = '') {
     setBusy(true)
+    setSuccess('')
     setLoadError('')
     try {
       await action()
-      setUsername('')
+      setIdentifierInput('')
       await loadData()
+      setSuccess(message)
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Could not complete the action.')
     } finally {
@@ -85,19 +93,34 @@ export default function FriendsPage() {
 
   function sendRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const name = username.trim()
-    if (!name) return
+    if (busy) return
+    const identifier = identifierInput.trim().replace(/^@/, '')
+    if (!identifier) {
+      setLoadError('Enter a username or the User ID from their profile.')
+      return
+    }
     void runAction(async () => {
-      const target = await api
-        .get<{ id: number }>(`/users/${encodeURIComponent(name)}`)
-        .catch((error: unknown) => {
-          if (error instanceof ApiError && error.code === 'NOT_FOUND') {
-            throw new Error(`No user named ${name}.`)
+      let targetId: number
+      if (/^SN-/i.test(identifier)) {
+        await api.post('/friends/requests', { public_id: identifier.toUpperCase() })
+        return
+      }
+      if (/^\d+$/.test(identifier)) {
+        targetId = Number(identifier)
+        if (!Number.isSafeInteger(targetId) || targetId <= 0) throw new Error('Enter a positive User ID.')
+      } else {
+        try {
+          const profile = await api.get<{ id: number }>(`/users/by-username/${encodeURIComponent(identifier)}`)
+          targetId = profile.id
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            throw new Error('User not found. Check the exact username or paste their public User ID.')
           }
           throw error
-        })
-      await api.post('/friends/requests', { user_id: target.id })
-    })
+        }
+      }
+      await api.post('/friends/requests', { user_id: targetId })
+    }, 'Friend request sent.')
   }
 
   return (
@@ -107,21 +130,28 @@ export default function FriendsPage() {
           <CardTitle>Add a friend</CardTitle>
         </CardHeader>
         <CardContent>
+          {chat.error && <Alert tone="danger">{chat.error}</Alert>}
+          {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
+          {success ? <p role="status">{success}</p> : null}
           <form onSubmit={sendRequest} className="flex flex-wrap items-end gap-3">
             <div className="flex-1">
-              <label htmlFor="friend-username" className="block text-sm font-medium">
-                Username
+              <label htmlFor="friend-user-id" className="block text-sm font-medium">
+                Username or user ID
               </label>
               <input
-                id="friend-username"
+                id="friend-user-id"
                 type="text"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                placeholder="e.g. alice"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+                value={identifierInput}
+                onChange={(event) => setIdentifierInput(event.target.value)}
+                placeholder="e.g. SN-7A29B4C86D1E035F or Julie123"
                 className="mt-1 w-full rounded border border-line bg-surface px-3 py-2"
               />
+              <p className="mt-1 text-sm text-ink-muted">Paste the User ID from their profile, or use their exact username.</p>
             </div>
-            <Button type="submit" disabled={busy || !username.trim()}>
+            <Button type="submit" disabled={busy || !identifierInput.trim()}>
               Send request
             </Button>
           </form>
@@ -133,8 +163,6 @@ export default function FriendsPage() {
           <CardTitle>Friend Requests</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
-
           {loading ? (
             <p role="status">Loading…</p>
           ) : friendRequests.incoming.length === 0 && friendRequests.outgoing.length === 0 ? (
@@ -187,10 +215,20 @@ export default function FriendsPage() {
               {friendRequests.outgoing.length > 0 ? (
                 <div>
                   <h3 className="font-semibold">Outgoing Requests</h3>
+                  <p className="text-sm text-ink-muted">Latest request status. Current friendships are listed below.</p>
                   <ul className="mt-2 space-y-2">
                     {friendRequests.outgoing.map((request) => (
                       <li key={request.id}>
-                        Request sent to <strong>{request.addressee_username}</strong> ({request.status})
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line p-3">
+                          <span>Request sent to <strong>{request.addressee_username}</strong> — <span className="font-medium">{
+                            { PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected' }[request.status]
+                          }</span></span>
+                          {request.status === 'REJECTED' && <Button type="button" size="sm" variant="secondary" disabled={busy}
+                            onClick={() => void runAction(() => api.post('/friends/requests', request.addressee_public_id
+                              ? { public_id: request.addressee_public_id } : { user_id: request.addressee_id }), 'Friend request sent.')}>
+                            Send again
+                          </Button>}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -211,7 +249,7 @@ export default function FriendsPage() {
           ) : friends.length === 0 ? (
             <EmptyState
               title="No friends yet"
-              description="Send a request using a user ID to get started."
+              description="Send a request using a username or user ID to get started."
             />
           ) : (
             <ul className="space-y-2">
@@ -221,9 +259,11 @@ export default function FriendsPage() {
                   className="flex flex-wrap items-center justify-between gap-3 rounded border border-line px-3 py-2"
                 >
                   <span>
-                    <strong>{friend.username}</strong> · since{' '}
+                    <Link className="font-semibold hover:underline" to={`/profile/${encodeURIComponent(friend.username)}`}>{friend.username}</Link>{friend.public_id && <span className="ml-2 text-sm text-ink-muted">{friend.public_id}</span>} · since{' '}
                     {new Date(friend.since).toLocaleDateString()}
                   </span>
+                  <span className="flex gap-2">
+                  <Button size="sm" disabled={busy || chat.busy} onClick={() => void chat.start(friend.user_id)}>Chat</Button>
                   <Button
                     size="sm"
                     variant="danger"
@@ -234,6 +274,7 @@ export default function FriendsPage() {
                   >
                     Remove
                   </Button>
+                  </span>
                 </li>
               ))}
             </ul>

@@ -1,9 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError } from '@/lib/api'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { uploadImage } from '@/lib/media'
+import { api } from '@/lib/api'
 import { useMocks } from '@/lib/auth'
-import { useAuthStatus } from '@/stores/auth'
+import { PostComments } from '@/components/feed/PostComments'
+import { useAuthStatus, useAuthStore } from '@/stores/auth'
 
 import {
+  Avatar,
   Button,
   Card,
   CardContent,
@@ -16,13 +20,22 @@ type Post = {
   id: number
   author_username: string
   body: string
+  like_count?: number
+  liked_by_me?: boolean
+  author_avatar_url?: string | null
+  media?: { id: number; url: string; content_type: string }[]
 }
 
 export default function FeedPage() {
+  const currentUsername = useAuthStore((state) => state.user?.username)
+  const [busyPost, setBusyPost] = useState<number | null>(null)
   const status = useAuthStatus()
   const canPost = status === 'authenticated' && !useMocks
   const [posts, setPosts] = useState<Post[]>([])
   const [body, setBody] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [uploaded, setUploaded] = useState<{ file: File; id: number } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -54,19 +67,41 @@ export default function FeedPage() {
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canPost || loading || submitting || !body.trim()) return
+    if (!canPost || loading || submitting || (!body.trim() && !file)) return
 
     setSubmitting(true)
     setSubmitError('')
     try {
-      const post = await api.post<Post>('/posts', { body: body.trim() })
+      let mediaId = uploaded?.file === file ? uploaded.id : undefined
+      if (file && !mediaId) {
+        mediaId = (await uploadImage(file)).id
+        setUploaded({ file, id: mediaId })
+      }
+      const post = await api.post<Post>('/posts', { body: body.trim(), media_ids: mediaId ? [mediaId] : [] })
       setPosts((current) => [post, ...current].slice(0, 30))
       setBody('')
+      setFile(null)
+      setUploaded(null)
+      if (fileInput.current) fileInput.current.value = ''
     } catch (error) {
-      setSubmitError(error instanceof ApiError ? error.message : 'Could not publish the post.')
+      setSubmitError(error instanceof Error ? error.message : 'Could not publish the post.')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function toggleLike(post: Post) {
+    if (busyPost !== null) return
+    setBusyPost(post.id)
+    setSubmitError('')
+    try {
+      const updated = post.liked_by_me
+        ? await api.delete<Post>(`/posts/${post.id}/like`)
+        : await api.put<Post>(`/posts/${post.id}/like`)
+      setPosts((current) => current.map((item) => item.id === post.id ? updated : item))
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Could not update like.')
+    } finally { setBusyPost(null) }
   }
 
   return (
@@ -132,12 +167,21 @@ export default function FeedPage() {
                 />
               </div>
 
+              <div className="mt-3 space-y-2">
+                <label htmlFor="post-image" className="block text-sm font-medium">Add an image (optional)</label>
+                <input id="post-image" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
+                  disabled={!canPost || submitting} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setUploaded(null) }} />
+                {file && <div className="flex items-center gap-3"><span className="text-sm">{file.name}</span>
+                  <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => {
+                    setFile(null); setUploaded(null); if (fileInput.current) fileInput.current.value = ''
+                  }}>Remove image</Button></div>}
+              </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                 <span className="text-sm text-ink-muted">
                   {useMocks ? 'Start the real API to publish posts.' :
                     status === 'guest' ? 'Log in to read and publish posts.' : ''}
                 </span>
-                <Button type="submit" disabled={!canPost || loading || submitting || !body.trim()}>
+                <Button type="submit" disabled={!canPost || loading || submitting || (!body.trim() && !file)}>
                   {submitting ? 'Publishing…' : 'Post'}
                 </Button>
               </div>
@@ -149,8 +193,17 @@ export default function FeedPage() {
           {canPost && loadError && <p role="alert">{loadError}</p>}
           {canPost && posts.map((post) => (
             <Card key={post.id} className="p-4">
-              <p className="font-semibold">{post.author_username}</p>
+              <Link className="mb-3 flex items-center gap-3 font-semibold" to={`/profile/${encodeURIComponent(post.author_username)}`}>
+                <Avatar name={post.author_username} src={post.author_avatar_url ?? undefined} size="sm" />{post.author_username}
+              </Link>
               <p className="whitespace-pre-wrap break-words">{post.body}</p>
+              {post.media?.map((media) => <img key={media.id} src={media.url} alt={`Image posted by ${post.author_username}`}
+                loading="lazy" className="mt-3 max-h-[32rem] w-full rounded-lg object-contain" />)}
+              <Button type="button" variant="secondary" size="sm" disabled={busyPost !== null}
+                aria-pressed={post.liked_by_me ?? false} onClick={() => void toggleLike(post)}>
+                {post.liked_by_me ? 'Unlike' : 'Like'} ({post.like_count ?? 0})
+              </Button>
+              <PostComments postId={post.id} currentUsername={currentUsername} />
             </Card>
           ))}
           {(!canPost || (!loading && !loadError && posts.length === 0)) && (
