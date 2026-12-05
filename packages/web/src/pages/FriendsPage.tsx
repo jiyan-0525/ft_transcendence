@@ -46,7 +46,7 @@ export default function FriendsPage() {
   const [friends, setFriends] = useState<Friend[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [userId, setUserId] = useState('')
+  const [username, setUsername] = useState('')
   const [loadError, setLoadError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -81,7 +81,7 @@ export default function FriendsPage() {
     setLoadError('')
     try {
       await action()
-      setUserId('')
+      setUsername('')
       await loadData()
       setSuccess(message)
     } catch (error) {
@@ -151,7 +151,7 @@ export default function FriendsPage() {
               />
               <p className="mt-1 text-sm text-ink-muted">Paste the User ID from their profile, or use their exact username.</p>
             </div>
-            <Button type="submit" disabled={busy || !userId.trim()}>
+            <Button type="submit" disabled={busy || !username.trim()}>
               Send request
             </Button>
           </form>

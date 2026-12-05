@@ -91,6 +91,13 @@ export default function AppShell() {
   const profilePath = user ? `/profile/${encodeURIComponent(user.username)}` : '/login'
 
   useDocumentTitle(location.pathname)
+
+  // The profile route takes a username, so link to the signed-in user instead
+  // of a literal "me" path that the API does not serve.
+  const profilePath = user
+    ? `/profile/${encodeURIComponent(user.username)}`
+    : '/login'
+
   const accountLinks: NavItem[] = isSignedIn
     ? [{ to: profilePath, label: 'Profile', desktopOnly: true }, ...memberLinks, ...(isAdmin ? [adminLink] : [])]
     : guestLinks
