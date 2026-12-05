@@ -237,6 +237,82 @@ def find_listing_with_seller(db: DbSession, listing_id: int) -> tuple[Listing, U
     return row[0], row[1]
 
 
+@router.get("")
+def list_listings(
+    db: DbSession,
+    user: CurrentUser,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    category: ListingCategory | None = None,
+    condition: ListingCondition | None = None,
+    status: ListingStatus | None = None,
+    seller_username: Annotated[str | None, Query(max_length=50)] = None,
+    min_price_cents: Annotated[int | None, Query(ge=0, le=100_000_000)] = None,
+    max_price_cents: Annotated[int | None, Query(ge=0, le=100_000_000)] = None,
+    sort: ListingSort = "newest",
+    page: Annotated[int, Query(ge=1)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 12,
+) -> ListingListResponse:
+    if min_price_cents is not None and max_price_cents is not None and min_price_cents > max_price_cents:
+        raise HTTPException(422, "Minimum price cannot exceed maximum price.")
+
+    conditions = [User.is_active.is_(True)]
+    if q and q.strip():
+        escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        conditions.append(
+            or_(
+                Listing.title.ilike(pattern, escape="\\"),
+                Listing.description.ilike(pattern, escape="\\"),
+                Listing.location.ilike(pattern, escape="\\"),
+            )
+        )
+    if category is not None:
+        conditions.append(Listing.category == category)
+    if condition is not None:
+        conditions.append(Listing.condition == condition)
+    if status is not None:
+        conditions.append(Listing.status == status)
+    if seller_username and seller_username.strip():
+        conditions.append(User.username == seller_username.strip())
+    if min_price_cents is not None:
+        conditions.append(Listing.price_cents >= min_price_cents)
+    if max_price_cents is not None:
+        conditions.append(Listing.price_cents <= max_price_cents)
+
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(Listing)
+            .join(User, Listing.seller_id == User.id)
+            .where(*conditions)
+        )
+        or 0
+    )
+
+    offset = (page - 1) * limit
+    rows = db.execute(
+        select(Listing, User)
+        .join(User, Listing.seller_id == User.id)
+        .where(*conditions)
+        .order_by(*SORT_ORDER[sort])
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+    media_map = _load_media_map(db, [listing.id for listing, _ in rows])
+    items = [
+        _to_response(listing, seller, user.id, media_map.get(listing.id, []))
+        for listing, seller in rows
+    ]
+    return ListingListResponse(
+        items=items,
+        total=total,
+        page=page,
+        limit=limit,
+        has_more=offset + len(items) < total,
+    )
+
+
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def create_listing(body: ListingCreateInput, db: DbSession, user: CurrentUser) -> ListingResponse:
     if body.media_ids:
