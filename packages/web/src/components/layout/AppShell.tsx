@@ -88,7 +88,6 @@ export default function AppShell() {
   const isAdmin = useAuthStore(selectIsAdmin)
 
   const isSignedIn = status === 'authenticated'
-  const profilePath = user ? `/profile/${encodeURIComponent(user.username)}` : '/login'
 
   useDocumentTitle(location.pathname)
 

@@ -83,3 +83,17 @@ schema check passed. Python 3.14: 49 backend tests passed. Node 22: 136 frontend
 tests passed. Typecheck, lint and production build passed. Existing upstream
 Starlette/httpx and environment warnings remain; browser two-account acceptance
 is provided above and was not executed in this environment.
+
+## Profile lookup compatibility after the master merge
+
+- `GET /api/users/{username}` resolves an exact, case-sensitive username.
+- `/api/users/by-username/{username}` remains an explicit equivalent.
+- `/api/users/by-public-id/{public_id}` resolves the stable `SN-…` identifier.
+- `/api/users/by-id/{user_id}` explicitly resolves an internal numeric ID.
+- The legacy `/api/users/{numeric_id}` still falls back to an internal ID when
+  no exact username exists. If a username is entirely numeric, that username
+  takes priority; use `by-id` for an unambiguous internal-ID lookup.
+
+All reads require a session, return 404 for missing/inactive accounts, and use
+the same public profile schema, including `public_id`. Email, role and password
+hash stay private. The frontend keeps using the explicit username route.
