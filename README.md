@@ -17,7 +17,7 @@ The planned experience includes:
 - Events and participation.
 - Marketplace listings and seller contact.
 
-The Week 1 baseline implements account registration, session-based login and logout, and a minimal authenticated text feed. The remaining capabilities are tracked in [Product V1](docs/product-v1.md).
+The current integration branch includes session authentication, profiles and shared media, friends-only posts and interactions, chat REST and persistent notifications. Account verification/reset and platform administration are described in the [account security handoff](docs/handoff/account-security-admin.md); new accounts must verify email before login. Remaining product capabilities are tracked in [Product V1](docs/product-v1.md).
 
 ## Technical choices
 
@@ -40,7 +40,7 @@ Run the frontend and API locally against PostgreSQL, or use the local HTTPS stac
 - Git, Make and Node.js 22.
 - Python 3.12, including `venv` and `pip`.
 - Docker with Docker Compose.
-- Available local ports `5432` (database) and `8000` (API), plus `5173` (Vite) or `8443` (HTTPS).
+- Available local ports `5432` (database) and `8000` (API), plus `5173` (Vite) or `8443` (HTTPS), and `1025`/`8025` for local test email.
 
 The commands below assume a macOS or Linux shell and must be run from the repository root.
 
@@ -88,7 +88,7 @@ This checks database connectivity and model/migration consistency, then runs the
 |---|---|
 | `make help` | List available commands |
 | `make setup` | Prepare the local environment and dependencies |
-| `make up` | Start PostgreSQL |
+| `make up` | Start PostgreSQL and the local Mailpit inbox |
 | `make down` | Stop PostgreSQL while retaining data |
 | `make db` | Open the PostgreSQL shell |
 | `make migrate` | Apply pending database migrations |
@@ -149,3 +149,16 @@ uploads and owner previews; shared avatar/post access requires a domain binding.
 
 See [the Profile and WebSocket guide](docs/handoff/websocket-foundation.md) for
 browser checks, avatar binding, session cleanup and the Jinks transport API.
+
+
+### Account email and administration
+
+`make up` starts Mailpit on [http://localhost:8025](http://localhost:8025).
+For a new account, open its verification email there and confirm before login.
+Settings supports email/password changes; the login page offers Remember me and
+password reset. Local test messages are not delivered to real mailboxes.
+
+See [account security and administration](docs/handoff/account-security-admin.md)
+for SMTP settings, migration compatibility, first-admin bootstrap and test steps.
+The existing WebSocket foundation remains responsible for Session/Origin checks
+and cleanup; message/presence delivery is Jinks' separate integration.

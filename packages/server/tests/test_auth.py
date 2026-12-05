@@ -1,3 +1,4 @@
+from tests.mailbox import verify_account
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
@@ -54,9 +55,11 @@ def test_registration_login_restore_and_logout(auth, account):
     assert "set-cookie" not in response.headers
     user = response.json()
     assert user["role"] == "USER"
-    assert set(user) == {"id", "email", "username", "role", "is_active", "created_at", "avatar_url", "public_id"}
+    assert set(user) == {"id", "email", "username", "role", "is_active", "created_at", "avatar_url", "public_id", "email_verified"}
     assert client.get("/api/auth/me").status_code == 401
 
+    verify_account(client, account["email"])
+    user["email_verified"] = True
     response = client.post("/api/auth/login", json=credentials(account))
     assert response.status_code == 200
     assert response.json() == user
@@ -87,6 +90,7 @@ def test_validation_conflict_and_wrong_credentials(auth, account):
     assert response.status_code == 422
 
     assert client.post("/api/auth/register", json=account).status_code == 201
+    verify_account(client, account["email"])
     for duplicate, message in (
         (
             {**account, "username": "other_" + uuid4().hex},
@@ -113,6 +117,7 @@ def test_validation_conflict_and_wrong_credentials(auth, account):
 def test_logout_revokes_only_current_session(auth, account):
     client, _ = auth
     assert client.post("/api/auth/register", json=account).status_code == 201
+    verify_account(client, account["email"])
     with TestClient(app, base_url="https://testserver") as other_device:
         for device in (client, other_device):
             assert device.post("/api/auth/login", json=credentials(account)).status_code == 200
@@ -126,6 +131,7 @@ def test_logout_revokes_only_current_session(auth, account):
 def test_invalid_session_cannot_restore_identity(auth, account, invalid_state):
     client, db = auth
     user = client.post("/api/auth/register", json=account).json()
+    verify_account(client, account["email"])
     assert client.post("/api/auth/login", json=credentials(account)).status_code == 200
     if invalid_state == "expired":
         session = db.scalar(select(AuthSession).where(AuthSession.user_id == user["id"]))
@@ -139,6 +145,7 @@ def test_invalid_session_cannot_restore_identity(auth, account, invalid_state):
 def test_cross_origin_logout_is_rejected(auth, account):
     client, _ = auth
     assert client.post("/api/auth/register", json=account).status_code == 201
+    verify_account(client, account["email"])
     assert client.post("/api/auth/login", json=credentials(account)).status_code == 200
     response = client.post("/api/auth/logout", headers={"Origin": "https://untrusted.example"})
     assert response.status_code == 403
@@ -163,6 +170,7 @@ def test_post_ownership_and_moderation(auth, account):
     assert owner.get("/api/posts").status_code == 401
     assert owner.post("/api/posts", json={"body": "Guest post"}).status_code == 401
     assert owner.post("/api/auth/register", json=account).status_code == 201
+    verify_account(owner, account["email"])
     assert owner.post("/api/auth/login", json=credentials(account)).status_code == 200
     owner_id = owner.get("/api/auth/me").json()["id"]
     rejected = owner.post("/api/posts", json={"body": "Forged author", "author_id": 1})
@@ -178,6 +186,7 @@ def test_post_ownership_and_moderation(auth, account):
 
     with TestClient(app, base_url="https://testserver") as other:
         assert other.post("/api/auth/register", json=other_account).status_code == 201
+        verify_account(other, other_account["email"])
         assert other.post("/api/auth/login", json=credentials(other_account)).status_code == 200
         assert other.patch(path, json={"body": "Other edit"}).status_code == 403
         assert other.delete(path).status_code == 403
