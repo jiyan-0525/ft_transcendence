@@ -124,6 +124,7 @@ export class WebSocketClient {
     this.socket = socket
 
     const handleOpen = () => {
+      if (this.socket !== socket) return
       this._state = 'open'
       this.reconnectAttempts = 0
       this.startHeartbeat()
@@ -133,6 +134,7 @@ export class WebSocketClient {
     }
 
     const handleMessage = (event: MessageEvent) => {
+      if (this.socket !== socket) return
       let frame: WsFrame | null = null
       try {
         frame =
@@ -150,10 +152,11 @@ export class WebSocketClient {
     }
 
     const handleClose = (event?: CloseEvent) => {
+      if (this.socket !== socket) return
       this.stopHeartbeat()
       const wasManual = this.manuallyClosed
       this.socket = null
-      if (wasManual) {
+      if (wasManual || event?.code === 4401 || event?.code === 4403) {
         this._state = 'closed'
         this.emit('close', event)
         this.emit('closed', event)
@@ -173,15 +176,7 @@ export class WebSocketClient {
     socket.onclose = handleClose
     socket.onerror = handleError
 
-    // Some fakes use addEventListener instead of property handlers.
-    try {
-      socket.addEventListener?.('open', handleOpen)
-      socket.addEventListener?.('message', handleMessage)
-      socket.addEventListener?.('close', handleClose)
-      socket.addEventListener?.('error', handleError)
-    } catch {
-      /* ignore */
-    }
+
   }
 
   /** Close the socket and stop reconnecting. Never throws. */

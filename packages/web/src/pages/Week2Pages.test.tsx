@@ -1,0 +1,60 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { api } from '@/lib/api'
+import MessagesPage from './MessagesPage'
+import NotificationsPage from './NotificationsPage'
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => 1 }))
+afterEach(() => vi.restoreAllMocks())
+
+it('loads chat history, marks read and persists a new message through Jinks REST routes', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async <T,>(path: string) => {
+    if (path === '/conversations') return [{ id: 7, other_username: 'bob', unread_count: 2 }] as T
+    if (path === '/friends') return [{ user_id: 2, username: 'bob' }] as T
+    return [{ id: 9, sender_id: 2, body: 'Hello Alice' }] as T
+  })
+  const post = vi.spyOn(api, 'post').mockImplementation(async <T,>(path: string) =>
+    path.endsWith('/read') ? undefined as T : { id: 10, sender_id: 1, body: 'Hi Bob' } as T)
+  render(<MemoryRouter initialEntries={['/messages/7']}><Routes>
+    <Route path="/messages/:conversationId" element={<MessagesPage />} />
+  </Routes></MemoryRouter>)
+  expect(await screen.findByText('Hello Alice')).toBeInTheDocument()
+  expect(post).toHaveBeenCalledWith('/conversations/7/read')
+  await userEvent.type(screen.getByLabelText('Message'), 'Hi Bob')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(await screen.findByText('Hi Bob')).toBeInTheDocument()
+  expect(post).toHaveBeenCalledWith('/conversations/7/messages', { body: 'Hi Bob' })
+})
+
+it('shows persisted notifications and updates unread count after marking one read', async () => {
+  let read = false
+  vi.spyOn(api, 'get').mockImplementation(async <T,>(path: string) => path.endsWith('unread-count')
+    ? { unread_count: read ? 0 : 1 } as T
+    : [{ id: 4, actor_username: 'bob', kind: 'post_commented', resource_id: 8, read_at: read ? 'now' : null }] as T)
+  const post = vi.spyOn(api, 'post').mockImplementation(async <T,>() => { read = true; return undefined as T })
+  render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+  expect(await screen.findByText('bob commented on your post')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Notifications (0 unread)' })).toBeInTheDocument())
+  expect(post).toHaveBeenCalledWith('/notifications/4/read')
+  expect(screen.getByText('Read')).toBeInTheDocument()
+})
+
+it('keeps chat history but disables sending when the API reports friendship was removed',async()=>{
+  const { ApiError } = await import('@/lib/api')
+  vi.spyOn(api,'get').mockImplementation(async <T,>(path:string)=>
+    (path==='/conversations'?[{id:7,other_username:'bob',unread_count:0}]:[{id:9,sender_id:2,body:'Existing history'}]) as T)
+  vi.spyOn(api,'post').mockImplementation(async <T,>(path:string)=>{
+    if(path.endsWith('/read')) return undefined as T
+    throw new ApiError({status:403,code:'FORBIDDEN',message:'You can only message your friends.'})
+  })
+  render(<MemoryRouter initialEntries={['/messages/7']}><Routes><Route path="/messages/:conversationId" element={<MessagesPage/>}/></Routes></MemoryRouter>)
+  await screen.findByText('Existing history')
+  await userEvent.type(screen.getByLabelText('Message'),'Hello')
+  await userEvent.click(screen.getByRole('button',{name:'Send'}))
+  expect(await screen.findByText('You can only message your friends.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Message')).toBeDisabled()
+  expect(screen.getByText('Existing history')).toBeInTheDocument()
+})
