@@ -237,3 +237,50 @@ def find_listing_with_seller(db: DbSession, listing_id: int) -> tuple[Listing, U
     return row[0], row[1]
 
 
+@router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
+def create_listing(body: ListingCreateInput, db: DbSession, user: CurrentUser) -> ListingResponse:
+    if body.media_ids:
+        storage_lock(db)
+    media_rows = _resolve_owned_media(db, user, body.media_ids)
+    listing = Listing(
+        seller_id=user.id,
+        title=body.title,
+        description=body.description,
+        price_cents=body.price_cents,
+        currency=body.currency,
+        category=body.category,
+        condition=body.condition,
+        location=body.location,
+        status="AVAILABLE",
+    )
+    db.add(listing)
+    db.flush()
+    if media_rows:
+        _sync_listing_media(db, listing.id, media_rows)
+    db.commit()
+    db.refresh(listing)
+    return _single_response(db, listing, user, user.id)
+
+
+@router.get("/{listing_id}")
+def get_listing(listing_id: int, db: DbSession, user: CurrentUser) -> ListingResponse:
+    listing, seller = find_listing_with_seller(db, listing_id)
+    return _single_response(db, listing, seller, user.id)
+
+
+@router.delete("/{listing_id}", status_code=204, dependencies=[Depends(require_trusted_origin)])
+def delete_listing(listing_id: int, db: DbSession, user: CurrentUser) -> None:
+    storage_lock(db)
+    listing = db.get(Listing, listing_id)
+    if listing is None:
+        raise HTTPException(404, "Listing not found.")
+    if user.id != listing.seller_id:
+        require_role(user, "MODERATOR", "ADMIN")
+    attached_ids = list(
+        db.scalars(select(ListingMedia.media_id).where(ListingMedia.listing_id == listing.id))
+    )
+    db.delete(listing)
+    db.flush()
+    for media_id in attached_ids:
+        release_media(db, media_id)
+    db.commit()
