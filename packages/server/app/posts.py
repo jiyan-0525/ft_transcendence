@@ -12,6 +12,7 @@ from app.models import Post, User, MediaFile, PostLike
 from app.notifications import notify
 from app.permissions import require_owner, require_role
 from app.visibility import post_read_condition
+from app.media_lifecycle import storage_lock, bind_media, release_media
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -54,6 +55,7 @@ def owned_media_id(body: PostInput, db: DbSession, user: User) -> int | None:
     media = db.get(MediaFile, body.media_ids[0])
     if media is None or media.owner_id != user.id:
         raise HTTPException(404, 'Image not found.')
+    bind_media(db, media)
     return media.id
 
 
@@ -82,6 +84,7 @@ def list_posts(
 
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def create_post(body: PostInput, db: DbSession, user: CurrentUser) -> PostResponse:
+    storage_lock(db)
     media_id = owned_media_id(body, db, user)
     if not body.body and media_id is None:
         raise HTTPException(422, 'Add text or one image.')
@@ -94,23 +97,30 @@ def create_post(body: PostInput, db: DbSession, user: CurrentUser) -> PostRespon
 
 @router.patch("/{post_id}", dependencies=[Depends(require_trusted_origin)])
 def update_post(post_id: int, body: PostInput, db: DbSession, user: CurrentUser) -> PostResponse:
+    storage_lock(db)
     post = find_post(db, post_id)
     require_owner(user, post.author_id)
     media_id = owned_media_id(body, db, user) if body.media_ids is not None else post.media_id
     if not body.body and media_id is None:
         raise HTTPException(422, 'Add text or one image.')
+    previous_id = post.media_id
     post.media_id = media_id
     post.body = body.body
+    if previous_id != media_id:
+        release_media(db, previous_id)
     db.commit()
     return post_response(post, user, db)
 
 
 @router.delete("/{post_id}", status_code=204, dependencies=[Depends(require_trusted_origin)])
 def delete_post(post_id: int, db: DbSession, user: CurrentUser) -> None:
+    storage_lock(db)
     post = find_post(db, post_id)
     if user.id != post.author_id:
         require_role(user, "MODERATOR", "ADMIN")
+    previous_id = post.media_id
     db.delete(post)
+    release_media(db, previous_id)
     db.commit()
 
 

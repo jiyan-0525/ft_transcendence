@@ -16,6 +16,7 @@ from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.config import settings
 from app.models import MediaFile, User, Post
 from app.visibility import post_read_condition
+from app.media_lifecycle import consume_attempt, storage_lock, check_capacity
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -76,6 +77,7 @@ def media_path(storage_key: str) -> Path:
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def upload_image(file: UploadFile, db: DbSession, user: CurrentUser) -> MediaResponse:
     try:
+        consume_attempt(db, user.id)
         data = file.file.read(settings.media_max_bytes + 1)
     finally:
         file.file.close()
@@ -86,10 +88,15 @@ def upload_image(file: UploadFile, db: DbSession, user: CurrentUser) -> MediaRes
     key = uuid4().hex + extension
     path = media_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
+    storage_lock(db)
+    check_capacity(db, user.id, len(data), path.parent)
     row = MediaFile(owner_id=user.id, storage_key=key, content_type=mime,
                     size_bytes=len(data), width=width, height=height)
+    # Exclusive creation must succeed before this request owns cleanup rights.
+    # FileExistsError must never unlink a pre-existing file.
+    target = path.open("xb")
     try:
-        with path.open("xb") as target:
+        with target:
             target.write(data)
         db.add(row)
         db.flush()

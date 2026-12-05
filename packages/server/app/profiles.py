@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import User, MediaFile
+from app.media_lifecycle import storage_lock, bind_media, release_media
 
 router = APIRouter(prefix='/api/users', tags=['profiles'])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -63,17 +64,27 @@ def update_profile(body: ProfileInput, db: DbSession, user: CurrentUser) -> Prof
 
 @router.put('/me/avatar', dependencies=[Depends(require_trusted_origin)])
 def set_avatar(body: AvatarInput, db: DbSession, user: CurrentUser) -> ProfileResponse:
+    storage_lock(db)
+    db.refresh(user)
+    previous_id = user.avatar_media_id
     media = db.get(MediaFile, body.media_id)
     if media is None or media.owner_id != user.id:
         raise HTTPException(404, 'Image not found.')
     user.avatar_media_id = media.id
+    bind_media(db, media)
+    if previous_id != media.id:
+        release_media(db, previous_id)
     db.commit()
     return profile(user, user)
 
 
 @router.delete('/me/avatar', dependencies=[Depends(require_trusted_origin)])
 def reset_avatar(db: DbSession, user: CurrentUser) -> ProfileResponse:
+    storage_lock(db)
+    db.refresh(user)
+    previous_id = user.avatar_media_id
     user.avatar_media_id = None
+    release_media(db, previous_id)
     db.commit()
     return profile(user, user)
 
