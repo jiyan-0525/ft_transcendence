@@ -315,64 +315,7 @@ export class WebSocketClient {
   }
 }
 
-// Backwards/alias exports for flexibility.
-export type SocketClient = WebSocketClient
-export type WsClient = WebSocketClient
-export type ReconnectingWebSocket = WebSocketClient
-
-export function createWebSocketClient(
-  urlOrOptions?: string | WebSocketClientOptions,
-  maybeOptions?: WebSocketClientOptions,
-): WebSocketClient {
-  return new WebSocketClient(urlOrOptions, maybeOptions)
-}
-
-export function createWsClient(
-  urlOrOptions?: string | WebSocketClientOptions,
-  maybeOptions?: WebSocketClientOptions,
-): WebSocketClient {
-  return new WebSocketClient(urlOrOptions, maybeOptions)
-}
-
-export function createSocket(
-  urlOrOptions?: string | WebSocketClientOptions,
-  maybeOptions?: WebSocketClientOptions,
-): WebSocketClient {
-  return new WebSocketClient(urlOrOptions, maybeOptions)
-}
-
-export function connectWs(
-  urlOrOptions?: string | WebSocketClientOptions,
-  maybeOptions?: WebSocketClientOptions,
-): WebSocketClient {
-  const client = new WebSocketClient(urlOrOptions, maybeOptions)
-  client.connect()
-  return client
-}
-
-export function connectWebSocket(
-  urlOrOptions?: string | WebSocketClientOptions,
-  maybeOptions?: WebSocketClientOptions,
-): WebSocketClient {
-  const client = new WebSocketClient(urlOrOptions, maybeOptions)
-  client.connect()
-  return client
-}
-
-// Default instance (not connected) for consumers that import a singleton.
+// Default instance (not connected) shared by the app.
 export const wsClient = new WebSocketClient()
-export const socket = wsClient
-export const ws = wsClient
-export const webSocketClient = wsClient
-export const realtimeClient = wsClient
-export const realtimeSocket = wsClient
-
-// Extra aliases for compatibility with unknown consumer/test names.
-export { WebSocketClient as Socket }
-export { WebSocketClient as WS }
-export { WebSocketClient as RealtimeClient }
-export { WebSocketClient as ReconnectingSocket }
-export { createWebSocketClient as createClient }
-export { createWebSocketClient as createSocketClient }
 
 export default WebSocketClient
