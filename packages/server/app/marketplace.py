@@ -344,6 +344,51 @@ def get_listing(listing_id: int, db: DbSession, user: CurrentUser) -> ListingRes
     return _single_response(db, listing, seller, user.id)
 
 
+@router.patch("/{listing_id}", dependencies=[Depends(require_trusted_origin)])
+def update_listing(
+    listing_id: int, body: ListingUpdateInput, db: DbSession, user: CurrentUser
+) -> ListingResponse:
+    fields = body.model_fields_set
+    if "media_ids" in fields:
+        storage_lock(db)
+    listing, seller = find_listing_with_seller(db, listing_id)
+    require_owner(user, listing.seller_id)
+
+    for field in NON_NULL_UPDATE_FIELDS:
+        if field in fields:
+            value = getattr(body, field)
+            if value is None:
+                raise HTTPException(422, f"{field} cannot be null.")
+            setattr(listing, field, value)
+
+    if "location" in fields:
+        listing.location = body.location
+
+    if "media_ids" in fields:
+        if body.media_ids is None:
+            raise HTTPException(422, "media_ids must be a list of image IDs.")
+        new_media_rows = _resolve_owned_media(db, user, body.media_ids)
+        _sync_listing_media(db, listing.id, new_media_rows)
+
+    listing.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(listing)
+    return _single_response(db, listing, seller, user.id)
+
+
+@router.post("/{listing_id}/status", dependencies=[Depends(require_trusted_origin)])
+def update_listing_status(
+    listing_id: int, body: ListingStatusInput, db: DbSession, user: CurrentUser
+) -> ListingResponse:
+    listing, seller = find_listing_with_seller(db, listing_id)
+    require_owner(user, listing.seller_id)
+    listing.status = body.status
+    listing.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(listing)
+    return _single_response(db, listing, seller, user.id)
+
+
 @router.delete("/{listing_id}", status_code=204, dependencies=[Depends(require_trusted_origin)])
 def delete_listing(listing_id: int, db: DbSession, user: CurrentUser) -> None:
     storage_lock(db)
