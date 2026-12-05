@@ -51,10 +51,13 @@ it('accepts a username in a text field and resolves it before sending',async()=>
   await userEvent.click(input)
   await userEvent.type(input,'Julie123')
   expect(input).toHaveValue('Julie123')
+  expect(screen.getByRole('button',{name:'Send request'})).toBeEnabled()
   await userEvent.click(screen.getByRole('button',{name:'Send request'}))
   expect(await screen.findByText('Friend request sent.')).toBeInTheDocument()
   expect(api.get).toHaveBeenCalledWith('/users/by-username/Julie123')
   expect(post).toHaveBeenCalledWith('/friends/requests',{user_id:5})
+  expect(input).toHaveValue('')
+  expect(screen.getByRole('button',{name:'Send request'})).toBeDisabled()
 })
 
 it('adds a friend using a public ID without treating it as a username',async()=>{

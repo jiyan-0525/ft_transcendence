@@ -78,9 +78,26 @@ def reset_avatar(db: DbSession, user: CurrentUser) -> ProfileResponse:
     return profile(user, user)
 
 
-@router.get('/{user_id}')
+@router.get('/by-id/{user_id}')
 def by_id(user_id: int, db: DbSession, user: CurrentUser) -> ProfileResponse:
     target = db.get(User, user_id)
+    if target is None or not target.is_active:
+        raise HTTPException(404, 'User not found.')
+    return profile(target, user)
+
+
+@router.get('/{identifier}')
+def by_identifier(identifier: str, db: DbSession, user: CurrentUser) -> ProfileResponse:
+    """Resolve exact usernames first; retain the legacy numeric-ID URL as a fallback.
+
+    Use /by-id/{user_id} to address an internal ID unambiguously when a numeric
+    username exists. Public User IDs use /by-public-id/{public_id}.
+    """
+    target = db.scalar(select(User).where(User.username == identifier))
+    if target is None and identifier.isascii() and identifier.isdecimal():
+        # Avoid overflowing PostgreSQL's INTEGER when an unknown numeric name is supplied.
+        if len(identifier) <= 10 and 0 < int(identifier) <= 2_147_483_647:
+            target = db.get(User, int(identifier))
     if target is None or not target.is_active:
         raise HTTPException(404, 'User not found.')
     return profile(target, user)

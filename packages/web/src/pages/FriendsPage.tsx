@@ -46,7 +46,7 @@ export default function FriendsPage() {
   const [friends, setFriends] = useState<Friend[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [username, setUsername] = useState('')
+  const [identifierInput, setIdentifierInput] = useState('')
   const [loadError, setLoadError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -81,7 +81,7 @@ export default function FriendsPage() {
     setLoadError('')
     try {
       await action()
-      setUsername('')
+      setIdentifierInput('')
       await loadData()
       setSuccess(message)
     } catch (error) {
@@ -94,7 +94,7 @@ export default function FriendsPage() {
   function sendRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const identifier = userId.trim().replace(/^@/, '')
+    const identifier = identifierInput.trim().replace(/^@/, '')
     if (!identifier) {
       setLoadError('Enter a username or the User ID from their profile.')
       return
@@ -144,14 +144,14 @@ export default function FriendsPage() {
                 autoComplete="off"
                 spellCheck={false}
                 disabled={busy}
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
+                value={identifierInput}
+                onChange={(event) => setIdentifierInput(event.target.value)}
                 placeholder="e.g. SN-7A29B4C86D1E035F or Julie123"
                 className="mt-1 w-full rounded border border-line bg-surface px-3 py-2"
               />
               <p className="mt-1 text-sm text-ink-muted">Paste the User ID from their profile, or use their exact username.</p>
             </div>
-            <Button type="submit" disabled={busy || !username.trim()}>
+            <Button type="submit" disabled={busy || !identifierInput.trim()}>
               Send request
             </Button>
           </form>
