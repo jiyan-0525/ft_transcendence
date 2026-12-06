@@ -128,12 +128,19 @@ Needed for Week 4/5 integration (and useful for D/E UX now):
 ## 7. Quick Frontend Checks
 
 ```bash
-npm install
+# Start backend (terminal 1)
 make dev
+
+# Start frontend (terminal 2, real API mode)
+make web-dev
+# or run backend + frontend together: make dev-all
 ```
 
 ```bash
-npm run typecheck -w packages/web
-npm run lint -w packages/web
-npm run test -w packages/web
+# From packages/web
+cd packages/web
+npm install
+npm run typecheck
+npm run lint
+npm run test
 ```
