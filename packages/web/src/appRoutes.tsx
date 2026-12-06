@@ -4,6 +4,8 @@ import type { RouteObject } from 'react-router-dom'
 import AppShell from './components/layout/AppShell'
 import AuthLayout from './components/layout/AuthLayout'
 import DesignSystemPage from './pages/DesignSystemPage'
+import ArticlePage from './pages/ArticlePage'
+import BlogPage from './pages/BlogPage'
 import FeedPage from './pages/FeedPage'
 import ProfilePage from './pages/ProfilePage'
 import ProfileEditPage from './pages/ProfileEditPage'
@@ -89,14 +91,19 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'blog',
-        element: planned(
-          'Blog',
-          'Write, save drafts, publish, edit and delete articles.',
+        element: (
+          <RequireAuth>
+            <BlogPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'blog/:slug',
-        element: planned('Article', 'Read a published article.'),
+        element: (
+          <RequireAuth>
+            <ArticlePage />
+          </RequireAuth>
+        ),
       },
       {
         path: 'events',
