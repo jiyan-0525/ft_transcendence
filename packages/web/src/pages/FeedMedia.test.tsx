@@ -9,7 +9,16 @@ vi.mock('@/stores/auth',()=>({useAuthStatus:()=> 'authenticated',useAuthStore:()
 beforeEach(()=>{vi.spyOn(api,'get').mockResolvedValue([])})
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 it('uploads an image, binds its ID to a post and renders the shared URL',async()=>{
-  vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({id:9,url:'/api/media/9'})}))
+  const listeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const uploadListeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const request = {
+    open: vi.fn(), withCredentials: false, status: 200,
+    responseText: JSON.stringify({id:9,url:'/api/media/9'}),
+    upload: { addEventListener: (name: string, fn: (e?: unknown) => void) => { (uploadListeners[name] ??= []).push(fn) } },
+    addEventListener: (name: string, fn: (e?: unknown) => void) => { (listeners[name] ??= []).push(fn) },
+    send: vi.fn(() => { uploadListeners.progress?.forEach((fn)=>fn({lengthComputable:true,loaded:1,total:2})); listeners.load?.forEach((fn)=>fn()) }),
+  } as unknown as XMLHttpRequest
+  vi.stubGlobal('XMLHttpRequest', vi.fn(function(){ return request }))
   const post=vi.spyOn(api,'post').mockResolvedValue({id:1,author_username:'alice',body:'Hello',media:[{id:9,url:'/api/media/9',content_type:'image/png'}]})
   render(<MemoryRouter><FeedPage/></MemoryRouter>)
   await userEvent.type(screen.getByLabelText('Write a post'),'Hello')
@@ -19,7 +28,15 @@ it('uploads an image, binds its ID to a post and renders the shared URL',async()
   expect(post).toHaveBeenCalledWith('/posts',{body:'Hello',media_ids:[9]})
 })
 it('shows upload errors without creating a post',async()=>{
-  vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,json:async()=>({error:{message:'Image too large.'}})}))
+  const listeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const request = {
+    open: vi.fn(), withCredentials: false, status: 400,
+    responseText: JSON.stringify({error:{message:'Image too large.'}}),
+    upload: { addEventListener: vi.fn() },
+    addEventListener: (name: string, fn: (e?: unknown) => void) => { (listeners[name] ??= []).push(fn) },
+    send: vi.fn(() => listeners.load?.forEach((fn)=>fn())),
+  } as unknown as XMLHttpRequest
+  vi.stubGlobal('XMLHttpRequest', vi.fn(function(){ return request }))
   const post=vi.spyOn(api,'post')
   render(<MemoryRouter><FeedPage/></MemoryRouter>)
   await userEvent.upload(screen.getByLabelText('Add an image (optional)'),new File(['png'],'post.png',{type:'image/png'}))
