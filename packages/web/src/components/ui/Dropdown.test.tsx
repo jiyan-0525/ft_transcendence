@@ -37,6 +37,17 @@ describe('Dropdown', () => {
     expect(screen.getByRole('menuitem', { name: 'Profile' })).toHaveFocus()
   })
 
+  it('moves to first and last enabled items with Home and End', async () => {
+    const { user } = setup()
+    await user.click(screen.getByRole('button', { name: 'Account menu' }))
+
+    await user.keyboard('{End}')
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus()
+
+    await user.keyboard('{Home}')
+    expect(screen.getByRole('menuitem', { name: 'Profile' })).toHaveFocus()
+  })
+
   it('runs the chosen action, closes and returns focus to the trigger', async () => {
     const { onSelect, user } = setup()
     await user.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -55,9 +66,21 @@ describe('Dropdown', () => {
     await user.click(trigger)
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
 
     await user.click(trigger)
     await user.click(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes on Tab', async () => {
+    const { user } = setup()
+    const trigger = screen.getByRole('button', { name: 'Account menu' })
+
+    await user.click(trigger)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.tab()
+
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 })
