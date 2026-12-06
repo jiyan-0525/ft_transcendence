@@ -1,6 +1,6 @@
 # Client–Server Protocol (Draft v0.2)
 
-**Status:** health, database readiness, session authentication, the text-post API, friendships and the chat REST API reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
+**Status:** health, database readiness, session authentication, the text-post API, friendships, the chat REST API and the marketplace listings API reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
 
 **Stack:** React 19 + TypeScript frontend (React Router 7, Zustand 5, TanStack
 Query 5); Python 3.12 + FastAPI backend; PostgreSQL with SQLAlchemy 2.0 and
@@ -242,18 +242,29 @@ Editing the time or place, or cancelling, notifies every attendee.
 
 ## 9. Marketplace
 
+### Implemented listings API
+
+All routes require an active session (`401` when unauthenticated). Writes also pass the trusted-origin check. Routes live in `packages/server/app/marketplace.py`.
+
+A listing contains `id`, `seller_id`, `seller_username`, `seller_public_id`, `seller_avatar_url`, `title`, `description`, `price_cents`, `currency` (`EUR`, `USD`, `GBP`), `category` (`electronics`, `books`, `furniture`, `clothing`, `sports`, `musical_instruments`, `other`), `condition` (`new`, `like_new`, `good`, `fair`), `location` (nullable), `status` (`AVAILABLE`, `RESERVED`, `SOLD`), `media` (ordered array of `{ id, url, content_type, width, height }`), `is_mine`, `created_at` and `updated_at`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/listings` | Browse with category, price, condition, status and cursor |
-| `POST` | `/api/listings` | Create a listing with images |
-| `GET` | `/api/listings/:id` | Listing detail |
-| `PATCH` | `/api/listings/:id` | Seller edits |
-| `DELETE` | `/api/listings/:id` | Seller deletes |
-| `POST` | `/api/listings/:id/status` | Set `AVAILABLE`, `RESERVED` or `SOLD` |
-| `POST` | `/api/listings/:id/contact` | Open a conversation with the seller |
+| `GET` | `/api/listings` | Browse with `q`, `category`, `condition`, `status`, `seller_username`, `min_price_cents`, `max_price_cents`, `sort` (`newest`, `oldest`, `price_asc`, `price_desc`), `page` and `limit` (1–100). Returns `{ items, total, page, limit, has_more }`. |
+| `POST` | `/api/listings` | Create a listing (`201`) with up to 4 owned `media_ids` uploaded via `POST /api/media`. |
+| `GET` | `/api/listings/{id}` | Listing detail (`200`, or `404` if missing). |
+| `PATCH` | `/api/listings/{id}` | Seller edits fields and/or replaces/reorders `media_ids` (`403` for non-owners). |
+| `POST` | `/api/listings/{id}/status` | Seller sets `AVAILABLE`, `RESERVED` or `SOLD` (`403` for non-owners). |
+| `DELETE` | `/api/listings/{id}` | Seller, Moderator or Admin deletes the listing (`204`) and releases attached media references. |
+
+### Planned Week 5 integration
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/listings/{id}/contact` | Open a direct conversation with the seller and attach listing context (pending C's non-friend first-contact chat rule D02). |
 
 The first version has no payment, shipping, refund, order or review endpoints.
-`contact` creates a conversation and attaches the listing link.
+Images bound to a listing are readable via `GET /api/media/{id}` by any authenticated user and participate in `app.media_lifecycle` reference tracking and advisory locking.
 
 ---
 
