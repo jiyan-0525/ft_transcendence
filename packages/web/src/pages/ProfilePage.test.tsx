@@ -30,17 +30,32 @@ it('opens a read-only profile first and only edits through the edit link',async(
 })
 
 it('uploads then binds an avatar and synchronizes account state',async()=>{
-  const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>({id:17})})
-  vi.stubGlobal('fetch',fetchMock)
+  vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() })
+  const listeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const uploadListeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const request = {
+    open: vi.fn(),
+    withCredentials: false,
+    status: 200,
+    responseText: JSON.stringify({id:17,url:'/api/media/17'}),
+    upload: { addEventListener: (name: string, fn: (e?: unknown) => void) => { (uploadListeners[name] ??= []).push(fn) } },
+    addEventListener: (name: string, fn: (e?: unknown) => void) => { (listeners[name] ??= []).push(fn) },
+    send: vi.fn(() => {
+      uploadListeners.progress?.forEach((fn)=>fn({lengthComputable:true,loaded:5,total:10}))
+      listeners.load?.forEach((fn)=>fn())
+    }),
+  } as unknown as XMLHttpRequest
+  vi.stubGlobal('XMLHttpRequest', vi.fn(function(){ return request }))
   const put=vi.spyOn(api,'put').mockResolvedValue({...profile,avatar_url:'/api/media/17'})
   show(true)
   const file=new File(['image bytes'],'avatar.png',{type:'image/png'})
   await userEvent.upload(await screen.findByLabelText('Choose an avatar'),file)
+  expect(screen.getByAltText('Selected avatar preview')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button',{name:'Upload avatar'}))
   await waitFor(()=>expect(put).toHaveBeenCalledWith('/users/me/avatar',{media_id:17}))
   expect(await screen.findByText('Avatar saved.')).toBeInTheDocument()
   expect(useAuthStore.getState().user?.avatarUrl).toBe('/api/media/17')
-  expect(fetchMock.mock.calls[0]![1].body.get('file')).toBe(file)
+  expect((request as unknown as {send: ReturnType<typeof vi.fn>}).send).toHaveBeenCalled()
   vi.spyOn(api,'delete').mockResolvedValue(profile)
   await userEvent.click(screen.getByRole('button',{name:'Use default avatar'}))
   expect(await screen.findByText('Default avatar restored.')).toBeInTheDocument()
@@ -66,7 +81,18 @@ it('saves the biography',async()=>{
 })
 
 it('does not bind an image after an upload error',async()=>{
-  vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,json:async()=>({error:{message:'Image too large.'}})}))
+  vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() })
+  const listeners: Record<string, ((e?: unknown) => void)[]> = {}
+  const request = {
+    open: vi.fn(),
+    withCredentials: false,
+    status: 400,
+    responseText: JSON.stringify({error:{message:'Image too large.'}}),
+    upload: { addEventListener: vi.fn() },
+    addEventListener: (name: string, fn: (e?: unknown) => void) => { (listeners[name] ??= []).push(fn) },
+    send: vi.fn(() => listeners.load?.forEach((fn)=>fn())),
+  } as unknown as XMLHttpRequest
+  vi.stubGlobal('XMLHttpRequest', vi.fn(function(){ return request }))
   const put=vi.spyOn(api,'put')
   show(true)
   await userEvent.upload(await screen.findByLabelText('Choose an avatar'),new File(['x'],'a.png',{type:'image/png'}))

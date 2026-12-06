@@ -11,6 +11,8 @@ export default function ProfileEditPage() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [bio, setBio] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [progress, setProgress] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -18,6 +20,8 @@ export default function ProfileEditPage() {
     const controller = new AbortController()
     setProfile(null)
     setFile(null)
+    setPreview(null)
+    setProgress(null)
     setError('')
     setSuccess('')
     void api.get<Profile>(`/users/by-username/${encodeURIComponent(username)}`, { signal: controller.signal })
@@ -25,6 +29,16 @@ export default function ProfileEditPage() {
       .catch(() => { if (!controller.signal.aborted) setError('Could not load this profile.') })
     return () => controller.abort()
   }, [username])
+
+  useEffect(() => {
+    if (!file) { setPreview(null); return }
+    if (typeof URL.createObjectURL !== 'function') { setPreview(null); return }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+    }
+  }, [file])
 
   function accept(updated: Profile, message: string) {
     setProfile(updated)
@@ -46,9 +60,11 @@ export default function ProfileEditPage() {
     event.preventDefault()
     if (!file || busy) return
     void run(async () => {
-      const image = await uploadImage(file)
+      setProgress(0)
+      const image = await uploadImage(file, setProgress)
       accept(await api.put<Profile>('/users/me/avatar', { media_id: image.id }), 'Avatar saved.')
       setFile(null)
+      setProgress(null)
     })
   }
 
@@ -72,8 +88,22 @@ export default function ProfileEditPage() {
       <form onSubmit={saveAvatar} className="space-y-3 border-t border-line pt-5">
         <label htmlFor="avatar-file" className="block font-medium">Choose an avatar</label>
         <input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          onChange={(event) => { setFile(event.target.files?.[0] ?? null); setProgress(null); setError(''); setSuccess('') }} />
         <p className="text-sm text-ink-muted">JPEG, PNG or WebP; up to 5 MiB and 20 million pixels.</p>
+        {preview && (
+          <div className="flex items-center gap-4">
+            <img src={preview} alt="Selected avatar preview" className="h-20 w-20 rounded-full object-cover ring-1 ring-line" />
+            <p className="text-sm text-ink-muted">{file?.name}</p>
+          </div>
+        )}
+        {progress !== null && (
+          <div className="space-y-1">
+            <div className="h-2 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label="Avatar upload progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full bg-brand transition-all" style={{ width: `${progress}%` }} />
+            </div>
+            <p className="text-sm text-ink-muted">Uploading… {progress}%</p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={busy || !file}>Upload avatar</Button>
           <Button type="button" variant="secondary" disabled={busy || !profile.avatar_url}

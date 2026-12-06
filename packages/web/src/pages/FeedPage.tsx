@@ -35,6 +35,7 @@ export default function FeedPage() {
   const [body, setBody] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [uploaded, setUploaded] = useState<{ file: File; id: number } | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -74,7 +75,8 @@ export default function FeedPage() {
     try {
       let mediaId = uploaded?.file === file ? uploaded.id : undefined
       if (file && !mediaId) {
-        mediaId = (await uploadImage(file)).id
+        setUploadProgress(0)
+        mediaId = (await uploadImage(file, setUploadProgress)).id
         setUploaded({ file, id: mediaId })
       }
       const post = await api.post<Post>('/posts', { body: body.trim(), media_ids: mediaId ? [mediaId] : [] })
@@ -82,11 +84,13 @@ export default function FeedPage() {
       setBody('')
       setFile(null)
       setUploaded(null)
+      setUploadProgress(null)
       if (fileInput.current) fileInput.current.value = ''
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Could not publish the post.')
     } finally {
       setSubmitting(false)
+      setUploadProgress(null)
     }
   }
 
@@ -181,11 +185,19 @@ export default function FeedPage() {
               <div className="mt-3 space-y-2">
                 <label htmlFor="post-image" className="block text-sm font-medium">Add an image (optional)</label>
                 <input id="post-image" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
-                  disabled={!canPost || submitting} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setUploaded(null) }} />
+                  disabled={!canPost || submitting} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setUploaded(null); setUploadProgress(null) }} />
                 {file && <div className="flex items-center gap-3"><span className="text-sm">{file.name}</span>
                   <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => {
-                    setFile(null); setUploaded(null); if (fileInput.current) fileInput.current.value = ''
+                    setFile(null); setUploaded(null); setUploadProgress(null); if (fileInput.current) fileInput.current.value = ''
                   }}>Remove image</Button></div>}
+                {uploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="h-2 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label="Image upload progress" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100}>
+                      <div className="h-full bg-brand transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                    <p className="text-sm text-ink-muted">Uploading… {uploadProgress}%</p>
+                  </div>
+                )}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                 <span className="text-sm text-ink-muted">
