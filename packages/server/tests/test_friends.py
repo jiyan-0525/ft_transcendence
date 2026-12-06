@@ -1,3 +1,4 @@
+from tests.mailbox import verify_account
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -13,6 +14,7 @@ def new_account():
 
 def login(client, acc):
     assert client.post("/api/auth/register", json=acc).status_code == 201
+    verify_account(client, acc["email"])
     assert client.post("/api/auth/login", json=credentials(acc)).status_code == 200
     return client.get("/api/auth/me").json()["id"]
 

@@ -1,3 +1,4 @@
+from tests.mailbox import verify_account
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 import pytest
@@ -18,6 +19,7 @@ def browser():
     account = {'username': 'ws_'+suffix, 'email': suffix+'@example.com', 'password': 'Aa1!aaaa'}
     with TestClient(app, base_url='http://localhost:8000') as client:
         uid = client.post('/api/auth/register', json=account).json()['id']
+        verify_account(client, account["email"])
         client.post('/api/auth/login', json={'email': account['email'], 'password': account['password']})
         try:
             yield client, uid
@@ -104,3 +106,19 @@ def test_production_origin(browser,monkeypatch):
         with client.websocket_connect('ws://localhost:8000/ws',headers=ORIGIN): pytest.fail('Bad Origin')
     with client.websocket_connect('ws://localhost:8000/ws',headers={'Origin':'https://social.example'}) as ws:
         assert ws.receive_json()['type']=='ws:ready'
+
+
+def test_password_reset_closes_existing_socket(browser, monkeypatch):
+    from tests.mailbox import token_for
+    client, uid = browser
+    email = client.get('/api/auth/me').json()['email']
+    monkeypatch.setattr(settings, 'ws_session_check_seconds', .02)
+    with client.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ws:
+        assert ws.receive_json()['type'] == 'ws:ready'
+        assert client.post('/api/auth/forgot-password', json={'email': email}).status_code == 202
+        token = token_for(email, 'reset-password')
+        assert client.post('/api/auth/reset-password', json={'token': token, 'new_password': 'Bb2!a-secure-new-password'}).status_code == 204
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 4401
+    assert hub.connection_count(uid) == 0
