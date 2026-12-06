@@ -91,4 +91,16 @@ describe('Modal', () => {
     await user.click(screen.getByRole('dialog').parentElement!)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('locks page scroll while open and restores it on close', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+
+    expect(document.body.style.overflow).toBe('')
+    await user.click(screen.getByRole('button', { name: 'Delete post' }))
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await user.keyboard('{Escape}')
+    expect(document.body.style.overflow).toBe('')
+  })
 })
