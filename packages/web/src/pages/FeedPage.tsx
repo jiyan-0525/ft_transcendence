@@ -90,6 +90,17 @@ export default function FeedPage() {
     }
   }
 
+  async function deletePost(post: Post) {
+    if (!window.confirm('Delete this post? This cannot be undone.')) return
+    setSubmitError('')
+    try {
+      await api.delete(`/posts/${post.id}`)
+      setPosts((current) => current.filter((item) => item.id !== post.id))
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Could not delete the post.')
+    }
+  }
+
   async function toggleLike(post: Post) {
     if (busyPost !== null) return
     setBusyPost(post.id)
@@ -203,6 +214,13 @@ export default function FeedPage() {
                 aria-pressed={post.liked_by_me ?? false} onClick={() => void toggleLike(post)}>
                 {post.liked_by_me ? 'Unlike' : 'Like'} ({post.like_count ?? 0})
               </Button>
+              {post.author_username === currentUsername && (
+                <div className="mt-3 flex justify-end border-t border-line pt-3">
+                  <Button variant="ghost" size="sm" onClick={() => void deletePost(post)}>
+                    Delete
+                  </Button>
+                </div>
+              )}
               <PostComments postId={post.id} currentUsername={currentUsername} />
             </Card>
           ))}
