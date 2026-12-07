@@ -1,7 +1,7 @@
 """add articles table
 
 Revision ID: 563c6a09b43f
-Revises: c813a0d4f672
+Revises: 4e7b91c2d503
 Create Date: 2026-12-06 11:38:20.211762
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '563c6a09b43f'
-down_revision: Union[str, Sequence[str], None] = 'c813a0d4f672'
+down_revision: Union[str, Sequence[str], None] = '4e7b91c2d503'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
