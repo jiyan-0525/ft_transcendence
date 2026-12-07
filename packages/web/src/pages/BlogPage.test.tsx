@@ -80,3 +80,39 @@ it('creates a draft, previews markdown, publishes and deletes an article', async
   await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
   expect(delSpy).toHaveBeenCalledWith('/articles/1')
 })
+
+it('shows Save changes instead of Save draft when editing a published article', async () => {
+  const publishedArticle = {
+    ...sampleArticle,
+    is_draft: false,
+    published_at: '2026-12-06T12:00:00Z',
+  }
+  vi.spyOn(api, 'get')
+    .mockResolvedValueOnce([publishedArticle])
+    .mockResolvedValueOnce([{ ...publishedArticle, title: 'Updated Title' }])
+  const patchSpy = vi
+    .spyOn(api, 'patch')
+    .mockResolvedValue({ ...publishedArticle, title: 'Updated Title' })
+  const postSpy = vi.spyOn(api, 'post')
+
+  render(
+    <MemoryRouter>
+      <BlogPage />
+    </MemoryRouter>,
+  )
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
+
+  const titleInput = screen.getByLabelText(/Title/i)
+  await userEvent.clear(titleInput)
+  await userEvent.type(titleInput, 'Updated Title')
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  expect(patchSpy).toHaveBeenCalledWith(
+    '/articles/1',
+    expect.objectContaining({ title: 'Updated Title' }),
+  )
+  expect(postSpy).not.toHaveBeenCalled()
+})

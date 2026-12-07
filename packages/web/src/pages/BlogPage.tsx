@@ -47,6 +47,7 @@ export default function BlogPage() {
 
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingIsDraft, setEditingIsDraft] = useState(true)
   const [title, setTitle] = useState('')
   const [summary, setSummary] = useState('')
   const [tagsText, setTagsText] = useState('')
@@ -78,6 +79,7 @@ export default function BlogPage() {
   function resetEditor() {
     setEditorOpen(false)
     setEditingId(null)
+    setEditingIsDraft(true)
     setTitle('')
     setSummary('')
     setTagsText('')
@@ -96,6 +98,7 @@ export default function BlogPage() {
 
   function startEditArticle(article: Article) {
     setEditingId(article.id)
+    setEditingIsDraft(article.is_draft)
     setTitle(article.title)
     setSummary(article.summary)
     setTagsText(article.tags.join(', '))
@@ -137,7 +140,7 @@ export default function BlogPage() {
           payload.cover_media_id = coverMediaId
         }
         await api.patch<Article>(`/articles/${editingId}`, payload)
-        if (publishNow) {
+        if (editingIsDraft && publishNow) {
           await api.post<Article>(`/articles/${editingId}/publish`)
         }
       } else {
@@ -300,21 +303,33 @@ export default function BlogPage() {
               <Button type="button" variant="ghost" disabled={saving} onClick={resetEditor}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={saving || !title.trim() || !bodyMarkdown.trim()}
-                onClick={() => void saveArticle(false)}
-              >
-                {saving ? 'Saving…' : 'Save draft'}
-              </Button>
-              <Button
-                type="button"
-                disabled={saving || !title.trim() || !bodyMarkdown.trim()}
-                onClick={() => void saveArticle(true)}
-              >
-                {saving ? 'Publishing…' : 'Publish'}
-              </Button>
+              {editingId !== null && !editingIsDraft ? (
+                <Button
+                  type="button"
+                  disabled={saving || !title.trim() || !bodyMarkdown.trim()}
+                  onClick={() => void saveArticle(true)}
+                >
+                  {saving ? 'Saving…' : 'Save changes'}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={saving || !title.trim() || !bodyMarkdown.trim()}
+                    onClick={() => void saveArticle(false)}
+                  >
+                    {saving ? 'Saving…' : 'Save draft'}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={saving || !title.trim() || !bodyMarkdown.trim()}
+                    onClick={() => void saveArticle(true)}
+                  >
+                    {saving ? 'Publishing…' : 'Publish'}
+                  </Button>
+                </>
+              )}
             </div>
           </CardContent>
         </Card>
