@@ -26,7 +26,7 @@ Use these components first before adding page-local styled controls. Shared toke
 
 ### Current limitations (important)
 - `VITE_USE_MOCKS=true` still renders mock/placeholder behavior for some flows. Real integration must be tested with `VITE_USE_MOCKS=false`.
-- Blog routes exist but are still placeholders (`/blog`, `/blog/:slug`). There is no blog backend contract merged on `master` yet.
+- Blog is implemented on `feat/design-system-week3`: editor, Markdown preview, drafts, publish, edit, cover image and delete (`/api/articles`, see `docs/0612_blog-architecture-guide.md`). It is not yet merged to `master`.
 - Community, events, and marketplace routes are placeholders.
 
 ## 2. API Conventions D/E Should Follow
@@ -66,6 +66,23 @@ Use these components first before adding page-local styled controls. Shared toke
   - Mark as sold / status display
   - Image upload/preview
 - Reuse `uploadImage()` and existing form/UI components
+
+### First tickets (Week 4 start, from PLAN §8 Week 4)
+
+Backend contracts for these tickets come from B (section 4). Start with the UI
+against mock data, then switch to the real API once B's contract is merged.
+
+| Owner | Ticket | Done when |
+| --- | --- | --- |
+| D | Community list page with search by name | `/communities` lists communities from `GET` list contract, with empty and error states |
+| D | Create community form | Name/description validated on the client and server error shown inline |
+| D | Community detail page | `/communities/:slug` shows description, members and posts placeholders |
+| D | Join / leave action | Button state follows membership; errors use `ApiError` |
+| D | Role badge on members | Owner/moderator/member shown with `Badge`; no client-side permission decisions |
+| E | Listing browse grid | `/marketplace` shows cards with image, price and status, using `Card` and `EmptyState` |
+| E | Listing create/edit form | Title, price, description and image upload via `uploadImage()` |
+| E | Listing detail page | `/marketplace/:id` shows status and a "Mark as sold" action for the seller |
+| E | Filter and sort controls | Status/sort values stored in the URL query, so reload keeps them |
 
 ## 4. What D/E Need from B (Backend / Platform)
 
