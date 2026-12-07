@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.models import MediaFile, User
+from tests.mailbox import verify_account
 from tests.test_auth import account, auth, credentials  # noqa: F401
 from tests.test_media import image_bytes, image_storage  # noqa: F401
 
@@ -21,6 +22,7 @@ def _register_and_login(client: TestClient, acc: dict[str, str] | None = None) -
     payload = acc or _make_account()
     reg = client.post("/api/auth/register", json=payload)
     assert reg.status_code == 201
+    verify_account(client, payload["email"])
     login_res = client.post("/api/auth/login", json=credentials(payload))
     assert login_res.status_code == 200
     return login_res.json()

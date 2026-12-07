@@ -1,13 +1,13 @@
 """Add marketplace listings and listing media attachments.
 
 Revision ID: 4e7b91c2d503
-Revises: c813a0d4f672
+Revises: e904b1f307a2
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = '4e7b91c2d503'
-down_revision = 'c813a0d4f672'
+down_revision = 'e904b1f307a2'
 branch_labels = None
 depends_on = None
 
