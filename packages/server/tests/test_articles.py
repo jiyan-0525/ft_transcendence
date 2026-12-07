@@ -69,3 +69,38 @@ def test_article_draft_publish_edit_cover_and_delete(auth, account):
         assert owner.delete(f"/api/articles/{article['id']}").status_code == 204
         assert other.get(f"/api/articles/{article['slug']}").status_code == 404
         assert all(a["id"] != article["id"] for a in owner.get("/api/articles?scope=mine").json())
+
+
+def test_read_article_long_digits_returns_404_and_prefers_slug_over_id(auth, account):
+    owner, _ = auth
+    login(owner, account)
+
+    # 30-digit numeric string must return 404 instead of overflowing PostgreSQL INTEGER (500).
+    assert owner.get(f"/api/articles/{'9' * 30}").status_code == 404
+    assert owner.get("/api/articles/2147483648").status_code == 404
+
+    first = owner.post(
+        "/api/articles",
+        json={"title": "First Article", "body_markdown": "Body one", "publish": True},
+    )
+    assert first.status_code == 201
+    first_id = first.json()["id"]
+
+    # Create a second article whose slug matches the first article's numeric ID.
+    second = owner.post(
+        "/api/articles",
+        json={"title": str(first_id), "body_markdown": "Body two", "publish": True},
+    )
+    assert second.status_code == 201
+    assert second.json()["slug"] == str(first_id)
+
+    # Exact slug match takes precedence over numeric ID fallback.
+    resolved = owner.get(f"/api/articles/{first_id}")
+    assert resolved.status_code == 200
+    assert resolved.json()["id"] == second.json()["id"]
+
+    # Non-colliding numeric ID still resolves via fallback.
+    by_id = owner.get(f"/api/articles/{second.json()['id']}")
+    assert by_id.status_code == 200
+    assert by_id.json()["id"] == second.json()["id"]
+

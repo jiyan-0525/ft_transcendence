@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.media_lifecycle import bind_media, release_media, storage_lock
@@ -136,23 +136,21 @@ def list_articles(
             Article.updated_at.desc(), Article.id.desc()
         )
     else:
-        stmt = stmt.where(Article.published_at.is_not(None)).order_by(
-            Article.published_at.desc(), Article.id.desc()
-        )
+        stmt = stmt.where(
+            Article.published_at.is_not(None), User.is_active.is_(True)
+        ).order_by(Article.published_at.desc(), Article.id.desc())
     rows = db.execute(stmt.limit(limit))
     return [article_response(article, author) for article, author in rows]
 
 
 @router.get("/{slug_or_id}")
 def read_article(slug_or_id: str, db: DbSession, user: CurrentUser) -> ArticleResponse:
-    cond = (
-        or_(Article.slug == slug_or_id, Article.id == int(slug_or_id))
-        if slug_or_id.isdigit()
-        else Article.slug == slug_or_id
-    )
-    row = db.execute(
-        select(Article, User).join(User, Article.author_id == User.id).where(cond)
-    ).first()
+    # Resolve exact slug first; fall back to positive 32-bit integer ID only when in PostgreSQL INTEGER range.
+    base = select(Article, User).join(User, Article.author_id == User.id).where(User.is_active.is_(True))
+    row = db.execute(base.where(Article.slug == slug_or_id)).first()
+    if row is None and slug_or_id.isascii() and slug_or_id.isdecimal():
+        if len(slug_or_id) <= 10 and 0 < int(slug_or_id) <= 2_147_483_647:
+            row = db.execute(base.where(Article.id == int(slug_or_id))).first()
     if row is None:
         raise HTTPException(404, "Article not found.")
     article, author = row
