@@ -298,6 +298,28 @@ class MediaUploadWindow(Base):
     attempts: Mapped[int] = mapped_column()
 
 
+class Article(Base):
+    __tablename__ = "articles"
+    __table_args__ = (Index("ix_articles_published_at_id", "published_at", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    slug: Mapped[str] = mapped_column(String(160), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(String(500), server_default="")
+    body_markdown: Mapped[str] = mapped_column(Text)
+    tags: Mapped[str] = mapped_column(String(300), server_default="")
+    cover_media_id: Mapped[int | None] = mapped_column(
+        ForeignKey("media_files.id", name="fk_articles_cover_media_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Listing(Base):
     __tablename__ = "listings"
     __table_args__ = (

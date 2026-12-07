@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.config import settings
-from app.models import MediaFile, User, Post, Listing, ListingMedia
+from app.models import Article, MediaFile, User, Post, Listing, ListingMedia
 from app.visibility import post_read_condition
 from app.media_lifecycle import consume_attempt, storage_lock, check_capacity
 
@@ -118,6 +118,12 @@ def read_image(media_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     # Profile avatars and marketplace listing images are visible to logged-in users; post images follow the feed.
     shared_avatar = db.scalar(select(User.id).where(User.avatar_media_id == media_id).limit(1))
     shared_post = db.scalar(select(Post.id).where(Post.media_id == media_id, post_read_condition(user.id)).limit(1))
+    shared_article = db.scalar(
+        select(Article.id)
+        .join(User, Article.author_id == User.id)
+        .where(Article.cover_media_id == media_id, Article.published_at.is_not(None), User.is_active.is_(True))
+        .limit(1)
+    )
     shared_listing = db.scalar(
         select(ListingMedia.id)
         .join(Listing, ListingMedia.listing_id == Listing.id)
@@ -125,7 +131,13 @@ def read_image(media_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
         .where(ListingMedia.media_id == media_id, User.is_active.is_(True))
         .limit(1)
     )
-    if row is None or (row.owner_id != user.id and shared_avatar is None and shared_post is None and shared_listing is None):
+    if row is None or (
+        row.owner_id != user.id
+        and shared_avatar is None
+        and shared_post is None
+        and shared_article is None
+        and shared_listing is None
+    ):
         raise HTTPException(404, "Image not found.")
     path = media_path(row.storage_key)
     if not path.is_file():

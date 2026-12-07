@@ -34,7 +34,9 @@ export default function FeedPage() {
   const [posts, setPosts] = useState<Post[]>([])
   const [body, setBody] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
   const [uploaded, setUploaded] = useState<{ file: File; id: number } | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -65,6 +67,16 @@ export default function FeedPage() {
     }
   }, [canPost])
 
+  useEffect(() => {
+    if (!file) { setPreview(null); return }
+    if (typeof URL.createObjectURL !== 'function') { setPreview(null); return }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+    }
+  }, [file])
+
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canPost || loading || submitting || (!body.trim() && !file)) return
@@ -74,7 +86,8 @@ export default function FeedPage() {
     try {
       let mediaId = uploaded?.file === file ? uploaded.id : undefined
       if (file && !mediaId) {
-        mediaId = (await uploadImage(file)).id
+        setUploadProgress(0)
+        mediaId = (await uploadImage(file, setUploadProgress)).id
         setUploaded({ file, id: mediaId })
       }
       const post = await api.post<Post>('/posts', { body: body.trim(), media_ids: mediaId ? [mediaId] : [] })
@@ -82,11 +95,24 @@ export default function FeedPage() {
       setBody('')
       setFile(null)
       setUploaded(null)
+      setUploadProgress(null)
       if (fileInput.current) fileInput.current.value = ''
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Could not publish the post.')
     } finally {
       setSubmitting(false)
+      setUploadProgress(null)
+    }
+  }
+
+  async function deletePost(post: Post) {
+    if (!window.confirm('Delete this post? This cannot be undone.')) return
+    setSubmitError('')
+    try {
+      await api.delete(`/posts/${post.id}`)
+      setPosts((current) => current.filter((item) => item.id !== post.id))
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Could not delete the post.')
     }
   }
 
@@ -170,11 +196,26 @@ export default function FeedPage() {
               <div className="mt-3 space-y-2">
                 <label htmlFor="post-image" className="block text-sm font-medium">Add an image (optional)</label>
                 <input id="post-image" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
-                  disabled={!canPost || submitting} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setUploaded(null) }} />
-                {file && <div className="flex items-center gap-3"><span className="text-sm">{file.name}</span>
-                  <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => {
-                    setFile(null); setUploaded(null); if (fileInput.current) fileInput.current.value = ''
-                  }}>Remove image</Button></div>}
+                  disabled={!canPost || submitting} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setUploaded(null); setUploadProgress(null) }} />
+                {file && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm">{file.name}</span>
+                      <Button type="button" variant="secondary" size="sm" disabled={submitting} onClick={() => {
+                        setFile(null); setUploaded(null); setUploadProgress(null); if (fileInput.current) fileInput.current.value = ''
+                      }}>Remove image</Button>
+                    </div>
+                    {preview && <img src={preview} alt="Selected image preview" className="max-h-48 rounded-lg object-contain ring-1 ring-line" />}
+                  </div>
+                )}
+                {uploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="h-2 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-label="Image upload progress" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100}>
+                      <div className="h-full bg-brand transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                    <p className="text-sm text-ink-muted">Uploading… {uploadProgress}%</p>
+                  </div>
+                )}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                 <span className="text-sm text-ink-muted">
@@ -203,6 +244,13 @@ export default function FeedPage() {
                 aria-pressed={post.liked_by_me ?? false} onClick={() => void toggleLike(post)}>
                 {post.liked_by_me ? 'Unlike' : 'Like'} ({post.like_count ?? 0})
               </Button>
+              {post.author_username === currentUsername && (
+                <div className="mt-3 flex justify-end border-t border-line pt-3">
+                  <Button variant="ghost" size="sm" onClick={() => void deletePost(post)}>
+                    Delete
+                  </Button>
+                </div>
+              )}
               <PostComments postId={post.id} currentUsername={currentUsername} />
             </Card>
           ))}

@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import DbSession
+from app.articles import router as articles_router
 from app.auth import router as auth_router
 from app.chat import router as chat_router
 from app.comments import router as comments_router
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 install_error_handlers(app)
 app.include_router(chat_router)
+app.include_router(articles_router)
 app.include_router(comments_router)
 app.include_router(notifications_router)
 app.include_router(media_router)

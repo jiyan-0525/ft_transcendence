@@ -38,10 +38,17 @@ db: ## Open PostgreSQL shell
 migrate: env ## Apply pending database migrations
 	@cd $(SERVER) && "$(PY)" -m alembic upgrade head
 
-test: ## Check database connection, schema and backend tests (DB must be running/migrated)
-	@cd $(SERVER) && "$(PY)" -m tests.test_database
-	@cd $(SERVER) && "$(PY)" -m alembic check
-	@cd $(SERVER) && "$(PY)" -m pytest -q
+TEST_DB ?= transcendence_test
+
+test: env ## Run backend tests on a separate test database (DB must be running)
+	@set -eu; \
+	test_url=$$(grep '^DATABASE_URL=' .env | cut -d= -f2- | sed 's#/[^/?]*\(\?.*\)\?$$#/$(TEST_DB)\1#'); \
+	$(COMPOSE) exec -T db sh -c 'psql -U "$$POSTGRES_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '\''$(TEST_DB)'\''" | grep -q 1 || createdb -U "$$POSTGRES_USER" $(TEST_DB)'; \
+	cd $(SERVER) && export DATABASE_URL="$$test_url" && \
+	"$(PY)" -m tests.test_database && \
+	"$(PY)" -m alembic upgrade head && \
+	"$(PY)" -m alembic check && \
+	"$(PY)" -m pytest -q
 
 logs: ## Follow PostgreSQL logs
 	@$(COMPOSE) logs -f db
