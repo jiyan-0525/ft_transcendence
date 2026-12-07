@@ -84,6 +84,16 @@ against mock data, then switch to the real API once B's contract is merged.
 | E | Listing detail page | `/marketplace/:id` shows status and a "Mark as sold" action for the seller |
 | E | Filter and sort controls | Status/sort values stored in the URL query, so reload keeps them |
 
+### Interfaces prepared for D (proposed, pending D's confirmation)
+
+| File | What it contains |
+| --- | --- |
+| `packages/web/src/types/communities.ts` | `Community`, `CommunityMember`, `CommunityRole`, `CommunityVisibility` (snake_case DTOs) |
+| `packages/web/src/lib/communities.ts` | `listCommunities`, `createCommunity`, `getCommunity`, `joinCommunity`, `leaveCommunity`, `listCommunityMembers` on `lib/api.ts`; slugs are URL-encoded |
+| `packages/web/src/lib/mock/communities.ts` | Sample communities and members, consistent with each other (`member_count`, owners, viewer role as alice) |
+
+Still open before D can finalise these: the visibility rules (D03), direct join and ownership transfer (D07), and the exact endpoint paths. Paths in `lib/communities.ts` follow the proposal and must match D's backend. When D changes the contract, update the types, the functions and the sample data in the same PR.
+
 ## 4. What D/E Need from B (Backend / Platform)
 
 ### B1. Blog backend contract (required before A can finish blog end-to-end)
