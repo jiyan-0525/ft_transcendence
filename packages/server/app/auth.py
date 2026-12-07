@@ -9,10 +9,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.account_security import allow_request, issue_token
+from app.mailer import MailDeliveryError
 from app.database import get_db
 from app.models import AuthSession, User
 from app.schemas import LoginRequest, RegisterRequest, UserResponse
-from app.security import hash_password, verify_password
+from app.security import DUMMY_PASSWORD_HASH, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE_NAME = "session"
@@ -28,6 +30,8 @@ LOCAL_ORIGINS = {
 def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin is None:
+        if request.headers.get('sec-fetch-site') in ('cross-site', 'same-site'):
+            raise HTTPException(403, 'Request origin is not allowed.')
         return
     allowed = {settings.auth_allowed_origin} if settings.auth_allowed_origin else set()
     if settings.app_env != "production":
@@ -50,6 +54,7 @@ def get_current_user(db: DbSession, token: SessionToken = None) -> User:
                 AuthSession.revoked_at.is_(None),
                 AuthSession.expires_at > datetime.now(UTC),
                 User.is_active.is_(True),
+                User.email_verified.is_(True),
             )
         )
         if user is not None:
@@ -62,13 +67,20 @@ def get_current_user(db: DbSession, token: SessionToken = None) -> User:
     dependencies=[Depends(require_trusted_origin)],
 )
 def register(body: RegisterRequest, db: DbSession) -> User:
+    if not allow_request(db, 'register', str(body.email), cooldown=0, maximum=10):
+        raise HTTPException(429, 'Too many registration attempts. Try later.', headers={'Retry-After': '3600'})
     for attempt in range(3):
         user = User(email=body.email, username=body.username,
                     password_hash=hash_password(body.password.get_secret_value()))
         db.add(user)
         try:
+            db.flush()
+            issue_token(db, user, 'verify')
             db.commit()
             return user
+        except MailDeliveryError as exc:
+            db.rollback()
+            raise HTTPException(503, 'Email delivery is unavailable. Please try again later.') from exc
         except IntegrityError as exc:
             db.rollback()
             if getattr(exc.orig, "sqlstate", None) == "23505":
@@ -87,18 +99,25 @@ def register(body: RegisterRequest, db: DbSession) -> User:
     "/login", response_model=UserResponse, dependencies=[Depends(require_trusted_origin)]
 )
 def login(body: LoginRequest, response: Response, db: DbSession) -> User:
-    user = db.scalar(select(User).where(User.email == body.email))
-    if user is None or not verify_password(body.password.get_secret_value(), user.password_hash):
+    if not allow_request(db, 'login', str(body.email), cooldown=0, maximum=30, window=900):
+        raise HTTPException(429, 'Too many login attempts. Try later.', headers={'Retry-After': '900'})
+    user = db.scalar(select(User).where(User.email == body.email).with_for_update())
+    valid = verify_password(body.password.get_secret_value(), user.password_hash if user else DUMMY_PASSWORD_HASH)
+    if user is None or not valid:
         raise HTTPException(401, "Invalid email or password.")
     if not user.is_active:
         raise HTTPException(401, "Invalid email or password.")
 
+    if not user.email_verified:
+        raise HTTPException(403, 'Verify your email before logging in. You can request a new verification email.')
+
+    lifetime = timedelta(days=settings.auth_remember_days) if body.remember_me else timedelta(hours=settings.auth_session_hours)
     token = token_urlsafe(32)
     db.add(
         AuthSession(
             user_id=user.id,
             token_hash=token_digest(token),
-            expires_at=datetime.now(UTC) + timedelta(hours=settings.auth_session_hours),
+            expires_at=datetime.now(UTC) + lifetime,
         )
     )
     db.commit()
@@ -106,6 +125,7 @@ def login(body: LoginRequest, response: Response, db: DbSession) -> User:
     response.set_cookie(
         COOKIE_NAME,
         token,
+        max_age=int(lifetime.total_seconds()) if body.remember_me else None,
         httponly=True,
         secure=settings.app_env == "production",
         samesite="lax",

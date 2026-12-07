@@ -1,3 +1,6 @@
+import AccountActionPage from './pages/AccountActionPage'
+import SettingsPage from './pages/SettingsPage'
+import AdminPage from './pages/AdminPage'
 import MessagesPage from './pages/MessagesPage'
 import NotificationsPage from './pages/NotificationsPage'
 import type { RouteObject } from 'react-router-dom'
@@ -31,6 +34,10 @@ export const routes: RouteObject[] = [
   {
     element: <AuthLayout />,
     children: [
+      { path: '/verify-email', element: <AccountActionPage key="verify" action="verify" /> },
+      { path: '/forgot-password', element: <AccountActionPage key="forgot" action="forgot" /> },
+      { path: '/reset-password', element: <AccountActionPage key="reset" action="reset" /> },
+      { path: '/confirm-email-change', element: <AccountActionPage key="email_change" action="email_change" /> },
       {
         path: '/login',
         element: (
@@ -132,10 +139,7 @@ export const routes: RouteObject[] = [
         path: 'settings',
         element: (
           <RequireAuth>
-            <PlaceholderPage
-              title="Settings"
-              description="Edit account information and access the legal pages."
-            />
+            <SettingsPage />
           </RequireAuth>
         ),
       },
@@ -155,10 +159,7 @@ export const routes: RouteObject[] = [
         path: 'admin',
         element: (
           <RequireAdmin>
-            <PlaceholderPage
-              title="Administration"
-              description="Manage users and roles and moderate content."
-            />
+            <AdminPage />
           </RequireAdmin>
         ),
       },

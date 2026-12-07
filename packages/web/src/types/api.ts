@@ -17,6 +17,7 @@ export type RegisterRequest = {
 
 /** POST /api/auth/login */
 export type LoginRequest = {
+  remember_me?: boolean
   email: string
   password: string
 }
@@ -31,6 +32,7 @@ export type UserResponse = {
   created_at: string
   avatar_url?: string | null
   public_id?: string
+  email_verified?: boolean
 }
 
 /** Stable error codes from protocol.md §2.3. */

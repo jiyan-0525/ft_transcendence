@@ -57,6 +57,7 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr = Field(max_length=254)
+    remember_me: bool = False
     password: SecretStr = Field(min_length=1)
 
     @field_validator("email")
@@ -76,3 +77,4 @@ class UserResponse(BaseModel):
     created_at: datetime
     avatar_url: str | None = None
     public_id: str
+    email_verified: bool

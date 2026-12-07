@@ -17,6 +17,7 @@ export function mapProfile(dto: ProfileResponse): Profile {
 export function mapUser(dto: UserResponse): User {
   return {
     id: dto.id,
+    emailVerified: dto.email_verified ?? false,
     avatarUrl: dto.avatar_url ?? null,
     publicId: dto.public_id ?? null,
     email: dto.email,

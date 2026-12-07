@@ -627,3 +627,11 @@ notification inbox and cross-module acceptance steps are described in
 [`handoff/week-2-integration.md`](handoff/week-2-integration.md).
 This candidate does not change the realtime event contract; chat and notifications
 currently require refresh until Jinks integrates live delivery.
+
+## Account security and administration candidate (2026-12-05)
+
+New registrations require email verification. Login accepts `remember_me`;
+password/email changes, verification/reset links and Admin-only user/role/session
+management are documented in [the account handoff](handoff/account-security-admin.md).
+Existing accounts retain access through the migration. Community roles and account
+retention/anonymisation are separate work; no private-message staff override exists.
