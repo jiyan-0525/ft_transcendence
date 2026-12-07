@@ -24,7 +24,7 @@ def session_user(token: str) -> int | None:
         return db.scalar(select(User.id).join(AuthSession, AuthSession.user_id == User.id).where(
             AuthSession.token_hash == sha256(token.encode()).hexdigest(),
             AuthSession.revoked_at.is_(None), AuthSession.expires_at > datetime.now(UTC),
-            User.is_active.is_(True),
+            User.is_active.is_(True), User.email_verified.is_(True),
         ))
 
 

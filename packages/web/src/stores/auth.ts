@@ -18,11 +18,12 @@ type AuthState = {
   restore: () => Promise<void>
   login: (input: LoginRequest) => Promise<void>
   register: (input: RegisterRequest) => Promise<void>
+  clearSession: () => void
   logout: () => Promise<void>
   updateAvatar: (userId: number, url: string | null) => void
 }
 
-export const useAuthStore = create<AuthState>()((set) => ({
+export const useAuthStore = create<AuthState>()((set, get) => ({
   status: 'unknown',
   user: null,
   updateAvatar: (userId, url) => set((state) => state.user?.id === userId
@@ -52,12 +53,17 @@ export const useAuthStore = create<AuthState>()((set) => ({
     await authClient.register(input)
   },
 
+  clearSession() {
+    realtime.disconnect()
+    set({ status: 'guest', user: null })
+  },
+
   async logout() {
     realtime.disconnect()
     try {
       await authClient.logout()
     } finally {
-      set({ status: 'guest', user: null })
+      get().clearSession()
     }
   },
 }))

@@ -17,6 +17,15 @@ services:
       MEDIA_ROOT: /var/lib/transcendence/uploads
       MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-5242880}
       MEDIA_MAX_PIXELS: ${MEDIA_MAX_PIXELS:-20000000}
+      PUBLIC_APP_URL: ${STACK_PUBLIC_APP_URL:-https://localhost:8443}
+      SMTP_HOST: ${SMTP_HOST_CONTAINER:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-noreply@localhost}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      AUTH_REMEMBER_DAYS: ${AUTH_REMEMBER_DAYS:-30}
+
       MEDIA_USER_MAX_BYTES: ${MEDIA_USER_MAX_BYTES:-104857600}
       MEDIA_USER_MAX_FILES: ${MEDIA_USER_MAX_FILES:-200}
       MEDIA_TOTAL_MAX_BYTES: ${MEDIA_TOTAL_MAX_BYTES:-1073741824}
@@ -28,11 +37,13 @@ services:
       MEDIA_CLEANUP_BATCH: ${MEDIA_CLEANUP_BATCH:-50}
       APP_ENV: production
       DATABASE_URL: ${CONTAINER_DATABASE_URL:?Set CONTAINER_DATABASE_URL in .env}
-      AUTH_ALLOWED_ORIGIN: https://localhost:8443
+      AUTH_ALLOWED_ORIGIN: ${STACK_AUTH_ALLOWED_ORIGIN:-https://localhost:8443}
       AUTH_SESSION_HOURS: ${AUTH_SESSION_HOURS:-24}
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     volumes:
       - media_data:/var/lib/transcendence/uploads
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
