@@ -288,3 +288,36 @@ def test_listing_filters_sorting_and_pagination(auth, account):
     ).json()
     assert page2["has_more"] is False
     assert [it["id"] for it in page2["items"]] == [created_ids[2]]
+
+
+def test_disabled_seller_hides_listing_and_its_media(auth, account):
+    seller_client, db = auth
+    seller = _register_and_login(seller_client, account)
+    media = seller_client.post("/api/media", files={"file": ("item.png", image_bytes())}).json()
+
+    created = seller_client.post(
+        "/api/listings",
+        json={
+            "title": "Monitor Arm",
+            "description": "Clamp mount VESA arm",
+            "price_cents": 2500,
+            "category": "furniture",
+            "condition": "good",
+            "media_ids": [media["id"]],
+        },
+    )
+    assert created.status_code == 201
+    listing_id = created.json()["id"]
+
+    with TestClient(app, base_url="https://testserver") as buyer_client:
+        _register_and_login(buyer_client)
+        assert buyer_client.get(f"/api/listings/{listing_id}").status_code == 200
+        assert buyer_client.get(media["url"]).status_code == 200
+
+        seller_row = db.get(User, seller["id"])
+        seller_row.is_active = False
+        db.commit()
+
+        assert buyer_client.get(f"/api/listings/{listing_id}").status_code == 404
+        assert buyer_client.get(media["url"]).status_code == 404
+
