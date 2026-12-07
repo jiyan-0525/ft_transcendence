@@ -55,7 +55,7 @@
 | 方法 | 路径 | 作用 | 权限 |
 |---|---|---|---|
 | `GET` | `/api/articles?scope=published\|mine` | 获取文章列表（`published` 返回所有已发布文章；`mine` 返回当前用户的草稿和已发布文章） | 登录用户 |
-| `GET` | `/api/articles/{slug_or_id}` | 读取单篇文章（支持传 `slug` 或数字 `id`） | 已发布：登录用户；草稿：仅作者本人 |
+| `GET` | `/api/articles/{slug_or_id}` | 读取单篇文章（优先精确匹配 `slug`，未命中时若为合法 32 位正整数则回退按 `id` 查询） | 已发布（且作者账号激活）：登录用户；草稿：仅作者本人 |
 | `POST` | `/api/articles` | 创建文章（传 `publish: false` 存草稿，`publish: true` 直接发布） | 登录用户 |
 | `PATCH` | `/api/articles/{article_id}` | 修改文章标题、摘要、标签、Markdown 正文或封面图（传 `cover_media_id: null` 可移除封面） | 仅作者本人（`403` 否则） |
 | `POST` | `/api/articles/{article_id}/publish` | 将草稿发布（设置 `published_at`） | 仅作者本人 |
@@ -98,5 +98,5 @@ sequenceDiagram
 
 ### 前端状态是怎么刷新的？
 1. 页面打开时，`useEffect` 自动调用 `loadArticles(scope)` 请求 `GET /api/articles?scope=published`。
-2. 点 **Save draft** 时，发 `POST /api/articles`（`publish: false`），成功后把列表切换为 `mine`（`My articles & drafts`），让你立刻看到刚存的草稿。
-3. 点 **Publish** 时，发 `POST /api/articles`（`publish: true`）或 `POST /api/articles/{id}/publish`，成功后切回 `published` 列表并重新拉取数据，卡片上就会通过 `<MarkdownPreview />` 渲染出完整正文。
+2. 新建文章或编辑草稿时，点 **Save draft** 会保存草稿（`publish: false`）并切到 `mine`（`My articles & drafts`）；点 **Publish** 会直接发布并切回 `published`。
+3. 编辑已发布文章时，界面只显示 **Save changes**（发送 `PATCH /api/articles/{id}` 更新线上内容，不显示容易误导的 **Save draft** 按钮），保存后刷新 `published` 列表。

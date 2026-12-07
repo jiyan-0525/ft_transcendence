@@ -26,19 +26,19 @@ Use these components first before adding page-local styled controls. Shared toke
 
 ### Current limitations (important)
 - `VITE_USE_MOCKS=true` still renders mock/placeholder behavior for some flows. Real integration must be tested with `VITE_USE_MOCKS=false`.
-- Blog is implemented on `feat/design-system-week3`: editor, Markdown preview, drafts, publish, edit, cover image and delete (`/api/articles`, see `docs/0612_blog-architecture-guide.md`). It is not yet merged to `master`.
-- Community, events, and marketplace routes are placeholders.
+- **Blog is implemented on `feat/design-system-week3`**: editor, Markdown preview, drafts, publish, edit, cover image and delete (`/api/articles`, see `docs/0612_blog-architecture-guide.md`).
+- **Marketplace backend is merged on `master` (#34)** (`/api/listings`, see `docs/protocol.md` §9); community, events, and marketplace frontend routes are still placeholders on `master`.
 
 ## 2. API Conventions D/E Should Follow
 
 - Base URL: `/api` (Vite proxy in dev). Frontend client sends requests with `credentials: "include"`.
-- Success response: `{ data, meta? }`
-- Error response: `{ error: { code, message, details? } }`
+- Success response: returns the JSON object, array, or `{ items, total, page, limit, has_more }` directly (matching existing FastAPI routes).
+- Error response: `{ error: { code, message, requestId } }` (see `packages/server/app/errors.py`).
 - Frontend should use `packages/web/src/lib/api.ts` (`ApiError`) and avoid custom fetch/error shapes.
 
 ### Media upload (existing pattern)
 - Upload image: `POST /api/media` (`multipart/form-data`, field name: `file`)
-- Response `data` includes media ID and URL (used by profile/feed flows)
+- Response JSON includes `id`, `url`, `content_type`, `size_bytes`, `width`, `height` (used by profile/feed/blog/marketplace flows)
 - Create post with image: `POST /api/posts` with `{ "body": "...", "media_ids": [<media_id>] }`
 
 ## 3. Suggested Week 4 Task Packs
@@ -96,20 +96,8 @@ Still open before D can finalise these: the visibility rules (D03), direct join 
 
 ## 4. What D/E Need from B (Backend / Platform)
 
-### B1. Blog backend contract (required before A can finish blog end-to-end)
-A can build blog UI now, but real publish/edit/delete/draft flows depend on B providing the API contract and backend implementation.
-
-Needed:
-- Data model and migrations for blog articles (draft/published state, author, timestamps, slug or ID strategy)
-- Endpoints (names/payloads to be confirmed by B), for example:
-  - list published articles (and optionally my drafts)
-  - get one article by slug/id
-  - create draft/article
-  - update article/draft
-  - publish/unpublish
-  - delete article
-- Validation rules (title/body length, markdown handling, ownership/permissions)
-- Error codes and response examples in the same API envelope
+### B1. Blog backend contract (implemented in PR #35)
+Implemented in `packages/server/app/articles.py` (`GET /api/articles`, `GET /api/articles/{slug_or_id}`, `POST /api/articles`, `PATCH /api/articles/{article_id}`, `POST /api/articles/{article_id}/publish`, `DELETE /api/articles/{article_id}`) with migration `563c6a09b43f_add_articles_table.py`. See `docs/0612_blog-architecture-guide.md`.
 
 ### B2. Communities backend (for D)
 - Community CRUD endpoints
