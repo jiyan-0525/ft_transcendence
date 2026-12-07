@@ -1,6 +1,6 @@
 # Client–Server Protocol (Draft v0.2)
 
-**Status:** health, database readiness, session authentication, the text-post API, friendships and the chat REST API reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
+**Status:** health, database readiness, session authentication, the text-post API, friendships, the chat REST API and the marketplace listings API reflect the implementation. Other domain endpoints and the WebSocket contract are proposals.
 
 **Stack:** React 19 + TypeScript frontend (React Router 7, Zustand 5, TanStack
 Query 5); Python 3.12 + FastAPI backend; PostgreSQL with SQLAlchemy 2.0 and
@@ -242,18 +242,231 @@ Editing the time or place, or cancelling, notifies every attendee.
 
 ## 9. Marketplace
 
+### Implemented listings API
+
+All routes require an active session (`401` when unauthenticated). Writes also pass the trusted-origin check. Routes live in `packages/server/app/marketplace.py`.
+
+A listing contains `id`, `seller_id`, `seller_username`, `seller_public_id`, `seller_avatar_url`, `title`, `description`, `price_cents`, `currency` (`EUR`, `USD`, `GBP`), `category` (`electronics`, `books`, `furniture`, `clothing`, `sports`, `musical_instruments`, `other`), `condition` (`new`, `like_new`, `good`, `fair`), `location` (nullable), `status` (`AVAILABLE`, `RESERVED`, `SOLD`), `media` (ordered array of `{ id, url, content_type, width, height }`), `is_mine`, `created_at` and `updated_at`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/listings` | Browse with category, price, condition, status and cursor |
-| `POST` | `/api/listings` | Create a listing with images |
-| `GET` | `/api/listings/:id` | Listing detail |
-| `PATCH` | `/api/listings/:id` | Seller edits |
-| `DELETE` | `/api/listings/:id` | Seller deletes |
-| `POST` | `/api/listings/:id/status` | Set `AVAILABLE`, `RESERVED` or `SOLD` |
-| `POST` | `/api/listings/:id/contact` | Open a conversation with the seller |
+| `GET` | `/api/listings` | Browse with `q`, `category`, `condition`, `status`, `seller_username`, `min_price_cents`, `max_price_cents`, `sort` (`newest`, `oldest`, `price_asc`, `price_desc`), `page` and `limit` (1–100). Returns `{ items, total, page, limit, has_more }`. |
+| `POST` | `/api/listings` | Create a listing (`201`) with up to 4 owned `media_ids` uploaded via `POST /api/media`. |
+| `GET` | `/api/listings/{id}` | Listing detail (`200`, or `404` if missing). |
+| `PATCH` | `/api/listings/{id}` | Seller edits fields and/or replaces/reorders `media_ids` (`403` for non-owners). |
+| `POST` | `/api/listings/{id}/status` | Seller sets `AVAILABLE`, `RESERVED` or `SOLD` (`403` for non-owners). |
+| `DELETE` | `/api/listings/{id}` | Seller, Moderator or Admin deletes the listing (`204`) and releases attached media references. |
+
+### Planned Week 5 integration
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/listings/{id}/contact` | Open a direct conversation with the seller and attach listing context (pending C's non-friend first-contact chat rule D02). |
 
 The first version has no payment, shipping, refund, order or review endpoints.
-`contact` creates a conversation and attaches the listing link.
+Images bound to a listing are readable via `GET /api/media/{id}` by any authenticated user and participate in `app.media_lifecycle` reference tracking and advisory locking.
+
+### Query parameters (`GET /api/listings`)
+
+Query parameter names match the URL state used by the Marketplace UI:
+
+| Parameter | Type / Values | Default | Notes |
+|---|---|---|---|
+| `q` | string (≤120 chars) | — | Case-insensitive substring search on `title`, `description`, `location` (`%`/`_`/`\` escaped) |
+| `category` | `electronics`, `books`, `furniture`, `clothing`, `sports`, `musical_instruments`, `other` | — | Exact match |
+| `condition` | `new`, `like_new`, `good`, `fair` | — | Exact match |
+| `status` | `AVAILABLE`, `RESERVED`, `SOLD` | — | Exact match; omit for all statuses |
+| `seller_username` | string (≤50 chars) | — | Filter by seller username (used by "My listings") |
+| `min_price_cents` | int (`0..100000000`) | — | Inclusive lower bound |
+| `max_price_cents` | int (`0..100000000`) | — | Inclusive upper bound (`min > max` → `422`) |
+| `sort` | `newest`, `oldest`, `price_asc`, `price_desc` | `newest` | Deterministic tie-breaking by `created_at`, `id` |
+| `page` | int (`>= 1`) | `1` | 1-based page number |
+| `limit` | int (`1..100`) | `12` | Page size |
+
+### Request & response examples
+
+#### `GET /api/listings?q=keyboard&category=electronics&condition=like_new&status=AVAILABLE&sort=price_asc&page=1&limit=12`
+
+**Response:** `200 OK`
+
+```json
+{
+  "items": [
+    {
+      "id": 14,
+      "seller_id": 2,
+      "seller_username": "bob",
+      "seller_public_id": "USR-BOB0-0002",
+      "seller_avatar_url": "/api/media/3",
+      "title": "Keychron K2 Mechanical Keyboard",
+      "description": "Tactile brown switches with USB-C cable included.",
+      "price_cents": 6500,
+      "currency": "EUR",
+      "category": "electronics",
+      "condition": "like_new",
+      "location": "Heilbronn Campus",
+      "status": "AVAILABLE",
+      "media": [
+        {
+          "id": 21,
+          "url": "/api/media/21",
+          "content_type": "image/webp",
+          "width": 1200,
+          "height": 900
+        }
+      ],
+      "is_mine": false,
+      "created_at": "2026-12-06T10:15:00Z",
+      "updated_at": "2026-12-06T10:15:00Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 12,
+  "has_more": false
+}
+```
+
+#### `POST /api/listings`
+
+**Request:**
+
+```json
+{
+  "title": "Keychron K2 Mechanical Keyboard",
+  "description": "Tactile brown switches with USB-C cable included.",
+  "price_cents": 6500,
+  "currency": "EUR",
+  "category": "electronics",
+  "condition": "like_new",
+  "location": "Heilbronn Campus",
+  "media_ids": [21]
+}
+```
+
+**Response:** `201 Created`
+
+```json
+{
+  "id": 14,
+  "seller_id": 2,
+  "seller_username": "bob",
+  "seller_public_id": "USR-BOB0-0002",
+  "seller_avatar_url": "/api/media/3",
+  "title": "Keychron K2 Mechanical Keyboard",
+  "description": "Tactile brown switches with USB-C cable included.",
+  "price_cents": 6500,
+  "currency": "EUR",
+  "category": "electronics",
+  "condition": "like_new",
+  "location": "Heilbronn Campus",
+  "status": "AVAILABLE",
+  "media": [
+    {
+      "id": 21,
+      "url": "/api/media/21",
+      "content_type": "image/webp",
+      "width": 1200,
+      "height": 900
+    }
+  ],
+  "is_mine": true,
+  "created_at": "2026-12-06T10:15:00Z",
+  "updated_at": "2026-12-06T10:15:00Z"
+}
+```
+
+#### `GET /api/listings/14`
+
+**Response:** `200 OK` — returns the same `ListingResponse` object as `POST /api/listings`, with `is_mine` computed for the authenticated viewer.
+
+#### `PATCH /api/listings/14`
+
+**Request (partial update):**
+
+```json
+{
+  "price_cents": 5500,
+  "location": "Bildungscampus",
+  "media_ids": [21, 22]
+}
+```
+
+**Response:** `200 OK`
+
+```json
+{
+  "id": 14,
+  "seller_id": 2,
+  "seller_username": "bob",
+  "seller_public_id": "USR-BOB0-0002",
+  "seller_avatar_url": "/api/media/3",
+  "title": "Keychron K2 Mechanical Keyboard",
+  "description": "Tactile brown switches with USB-C cable included.",
+  "price_cents": 5500,
+  "currency": "EUR",
+  "category": "electronics",
+  "condition": "like_new",
+  "location": "Bildungscampus",
+  "status": "AVAILABLE",
+  "media": [
+    {
+      "id": 21,
+      "url": "/api/media/21",
+      "content_type": "image/webp",
+      "width": 1200,
+      "height": 900
+    },
+    {
+      "id": 22,
+      "url": "/api/media/22",
+      "content_type": "image/png",
+      "width": 800,
+      "height": 600
+    }
+  ],
+  "is_mine": true,
+  "created_at": "2026-12-06T10:15:00Z",
+  "updated_at": "2026-12-06T11:02:00Z"
+}
+```
+
+#### `POST /api/listings/14/status`
+
+**Request:**
+
+```json
+{
+  "status": "SOLD"
+}
+```
+
+**Response:** `200 OK` — returns the updated `ListingResponse` with `"status": "SOLD"` and refreshed `updated_at`.
+
+#### `DELETE /api/listings/14`
+
+**Response:** `204 No Content` (empty body). Attached media references are released for background retention cleanup if no other resource references them.
+
+#### Error responses
+
+All errors use the shared envelope (`X-Request-ID` matches `error.requestId`):
+
+- **Unauthenticated (`401`):**
+  ```json
+  { "error": { "code": "UNAUTHENTICATED", "message": "Authentication required.", "requestId": "9f2a..." } }
+  ```
+- **Forbidden — non-owner edit/status or non-moderator delete (`403`):**
+  ```json
+  { "error": { "code": "FORBIDDEN", "message": "Only the owner can perform this action.", "requestId": "4b1c..." } }
+  ```
+- **Not found — missing listing or unowned `media_id` (`404`):**
+  ```json
+  { "error": { "code": "NOT_FOUND", "message": "Listing not found.", "requestId": "7c3d..." } }
+  ```
+- **Validation error — invalid enum, `min_price_cents > max_price_cents`, duplicate `media_ids`, or unknown fields (`422`):**
+  ```json
+  { "error": { "code": "INVALID_PAYLOAD", "message": "Minimum price cannot exceed maximum price.", "requestId": "2e8f..." } }
+  ```
 
 ---
 
