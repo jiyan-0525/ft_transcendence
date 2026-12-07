@@ -2,6 +2,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    JSON,
     Index,
     CheckConstraint,
     DateTime,
@@ -29,6 +30,7 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     public_id: Mapped[str] = mapped_column(String(19), unique=True, default=new_public_id)
     avatar_media_id: Mapped[int | None] = mapped_column(
         ForeignKey("media_files.id", name="fk_users_avatar_media_id", ondelete="SET NULL", use_alter=True), index=True
@@ -260,6 +262,35 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AccountToken(Base):
+    __tablename__ = 'account_tokens'
+    __table_args__ = (CheckConstraint("purpose IN ('verify', 'reset', 'email_change')", name='ck_account_tokens_purpose'),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    purpose: Mapped[str] = mapped_column(String(20))
+    target_email: Mapped[str] = mapped_column(String(254))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountLimit(Base):
+    __tablename__ = 'account_limits'
+    bucket: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_attempt: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column()
+
+
+class AdminAudit(Base):
+    __tablename__ = 'admin_audit'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    target_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    action: Mapped[str] = mapped_column(String(32))
+    changes: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 class MediaUploadWindow(Base):
     __tablename__ = "media_upload_windows"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
@@ -287,3 +318,69 @@ class Article(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class Listing(Base):
+    __tablename__ = "listings"
+    __table_args__ = (
+        CheckConstraint(
+            "price_cents >= 0 AND price_cents <= 100000000",
+            name="ck_listings_price_cents",
+        ),
+        CheckConstraint(
+            "currency IN ('EUR', 'USD', 'GBP')",
+            name="ck_listings_currency",
+        ),
+        CheckConstraint(
+            "category IN ('electronics', 'books', 'furniture', 'clothing', 'sports', 'musical_instruments', 'other')",
+            name="ck_listings_category",
+        ),
+        CheckConstraint(
+            "condition IN ('new', 'like_new', 'good', 'fair')",
+            name="ck_listings_condition",
+        ),
+        CheckConstraint(
+            "status IN ('AVAILABLE', 'RESERVED', 'SOLD')",
+            name="ck_listings_status",
+        ),
+        Index("ix_listings_status_category_price", "status", "category", "price_cents"),
+        Index("ix_listings_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    seller_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(2000))
+    price_cents: Mapped[int] = mapped_column()
+    currency: Mapped[str] = mapped_column(String(3), server_default="EUR")
+    category: Mapped[str] = mapped_column(String(32))
+    condition: Mapped[str] = mapped_column(String(16))
+    location: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(16), server_default="AVAILABLE")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ListingMedia(Base):
+    __tablename__ = "listing_media"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="ck_listing_media_position"),
+        UniqueConstraint("listing_id", "media_id", name="uq_listing_media_pair"),
+        UniqueConstraint("listing_id", "position", name="uq_listing_media_position"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(
+        ForeignKey("listings.id", ondelete="CASCADE"), index=True
+    )
+    media_id: Mapped[int] = mapped_column(
+        ForeignKey("media_files.id", name="fk_listing_media_media_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    position: Mapped[int] = mapped_column()

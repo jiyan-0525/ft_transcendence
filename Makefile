@@ -21,7 +21,7 @@ setup: env ## Create .env and .venv if missing; install dependencies
 	@echo 'Setup complete. Check credentials in .env before make up.'
 
 up: env ## Start PostgreSQL and wait for readiness
-	@$(COMPOSE) up -d db
+	@$(COMPOSE) up -d db mailpit
 	@attempt=0; \
 	until $(COMPOSE) exec -T db sh -c 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' >/dev/null 2>&1; do \
 		attempt=$$((attempt + 1)); \

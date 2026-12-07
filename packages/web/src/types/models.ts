@@ -13,4 +13,5 @@ export type User = {
   createdAt: Date
   avatarUrl?: string | null
   publicId?: string | null
+  emailVerified?: boolean
 }

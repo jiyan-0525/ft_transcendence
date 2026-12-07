@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Alert, Button, Card, Input } from '@/components/ui'
+import { useMocks } from '@/lib/auth'
 import { ApiError } from '@/lib/api'
 import { validateEmail } from '@/lib/validation'
 import { useAuthStore } from '@/stores/auth'
@@ -32,6 +33,7 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<LoginErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [remember, setRemember] = useState(false)
   const [oauthNotice, setOauthNotice] = useState(false)
 
   function handleChange(field: keyof LoginValues) {
@@ -62,7 +64,7 @@ export default function LoginPage() {
 
     setSubmitting(true)
     try {
-      await login({ email: values.email.trim(), password: values.password })
+      await login({ email: values.email.trim(), password: values.password, ...(remember ? { remember_me: true } : {}) })
     } catch (error) {
       setFormError(
         error instanceof ApiError
@@ -90,7 +92,7 @@ export default function LoginPage() {
 
       {justRegistered ? (
         <Alert tone="success" title="Account created" className="mt-6">
-          You can log in now.
+          {useMocks ? 'You can log in now.' : 'Check your email to verify your account before logging in.'}
         </Alert>
       ) : null}
 
@@ -133,11 +135,17 @@ export default function LoginPage() {
           error={errors.password}
         />
 
+        <label className="flex items-center gap-2"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember me</label>
         <Button type="submit" fullWidth loading={submitting}>
           Log in
         </Button>
       </form>
 
+      <div className="mt-4 flex flex-wrap gap-4 text-sm text-brand-strong">
+        <Link to="/forgot-password">Forgot password?</Link>
+        <Link to="/verify-email">Resend verification email</Link>
+      </div>
+      {(location.state as { accountUpdated?: boolean } | null)?.accountUpdated && <Alert tone="success" className="mt-4">Password updated. Sign in again.</Alert>}
       <div className="my-6 flex items-center gap-3 text-xs font-medium uppercase tracking-wider text-ink-muted">
         <span aria-hidden="true" className="h-px flex-1 bg-line" />
         or

@@ -174,7 +174,7 @@ def test_concurrent_uploads_cannot_both_pass_one_file_quota(monkeypatch):
 
     suffix = uuid4().hex
     with SessionLocal() as db:
-        owner = User(email=suffix + '@example.com', username='concurrent_' + suffix, password_hash='unused')
+        owner = User(email=suffix + '@example.com', username='concurrent_' + suffix, password_hash='unused', email_verified=True)
         db.add(owner)
         db.commit()
         user_id = owner.id

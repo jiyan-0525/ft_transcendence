@@ -120,7 +120,7 @@ Run in real API mode (`VITE_USE_MOCKS=false`).
 
 The existing `app/realtime.py` transport owns Session/Origin checks, bounded
 per-user queues and disconnect cleanup. Domain code must authorize recipients and
-commit first, then call `await hub.send_user(user_id, frame)` from an async context.
+commit first, then call `await hub.send_user(user_id, event_type, payload)` from an async context.
 Do not call it synchronously from the current `def` REST handlers.
 
 Before agreeing event names/payloads, keep REST as source of truth: reconnect should

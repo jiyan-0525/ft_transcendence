@@ -35,6 +35,9 @@ def install_error_handlers(app: FastAPI) -> None:
         request.state.request_id = uuid4().hex
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        if request.url.path.startswith(('/api/auth/', '/api/admin/')):
+            response.headers['Cache-Control'] = 'no-store'
         return response
 
     @app.exception_handler(HTTPException)

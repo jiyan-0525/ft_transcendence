@@ -1,3 +1,4 @@
+from tests.mailbox import verify_account
 from io import BytesIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -26,6 +27,7 @@ def image_bytes(fmt='PNG'):
 
 def sign_in(client, account):
     assert client.post('/api/auth/register', json=account).status_code == 201
+    verify_account(client, account["email"])
     assert client.post('/api/auth/login', json=credentials(account)).status_code == 200
 
 
