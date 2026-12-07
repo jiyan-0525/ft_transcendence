@@ -4,12 +4,15 @@ import { useAuthStore } from '@/stores/auth'
 import type { UserResponse, UserRole } from '@/types/api'
 import { Alert, Button, Card, Input } from '@/components/ui'
 
+const PAGE_SIZE = 20
+
 export default function AdminPage() {
   const me = useAuthStore((s) => s.user?.id)
   const [users, setUsers] = useState<UserResponse[]>([])
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
+  const [hasNext, setHasNext] = useState(false)
   const [selected, setSelected] = useState<UserResponse | null>(null)
   const [role, setRole] = useState<UserRole>('USER')
   const [active, setActive] = useState(true)
@@ -21,9 +24,14 @@ export default function AdminPage() {
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true); setError(''); setSelected(null); setPassword('')
-    void api.get<UserResponse[]>(`/admin/users?q=${encodeURIComponent(search)}&offset=${offset}&limit=20`, { signal: controller.signal })
-      .then((rows) => { if (!controller.signal.aborted) setUsers(rows) })
+    setLoading(true); setHasNext(false); setUsers([]); setError(''); setSelected(null); setPassword('')
+    void api.get<UserResponse[]>(`/admin/users?q=${encodeURIComponent(search)}&offset=${offset}&limit=${PAGE_SIZE + 1}`, { signal: controller.signal })
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setUsers(rows.slice(0, PAGE_SIZE))
+          setHasNext(rows.length > PAGE_SIZE)
+        }
+      })
       .catch((e: unknown) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load users.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -58,8 +66,8 @@ export default function AdminPage() {
       </li>)}
     </ul>}
     <div className="flex gap-3">
-      <Button variant="secondary" disabled={loading || busy || offset === 0} onClick={() => setOffset((n) => Math.max(0, n - 20))}>Previous</Button>
-      <Button variant="secondary" disabled={loading || busy || users.length < 20} onClick={() => setOffset((n) => n + 20)}>Next</Button>
+      <Button variant="secondary" disabled={loading || busy || offset === 0} onClick={() => setOffset((n) => Math.max(0, n - PAGE_SIZE))}>Previous</Button>
+      <Button variant="secondary" disabled={loading || busy || !hasNext} onClick={() => setOffset((n) => n + PAGE_SIZE)}>Next</Button>
     </div>
     {selected && <form onSubmit={(e) => void update(e)} className="space-y-3 rounded border border-line p-4">
       <h2 className="font-semibold">Manage {selected.username}</h2>

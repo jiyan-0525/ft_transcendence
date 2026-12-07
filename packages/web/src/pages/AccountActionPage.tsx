@@ -40,7 +40,7 @@ export default function AccountActionPage({ action }: { action: Action }) {
         if (!token) throw new Error('Open the link from your email, or request a new link.')
         const path = { verify: '/auth/verify-email', reset: '/auth/reset-password', email_change: '/auth/confirm-email-change', forgot: '' }[action]
         await api.post(path, action === 'reset' ? { token, new_password: password } : { token })
-        if (action !== 'verify') await useAuthStore.getState().logout()
+        if (action !== 'verify') useAuthStore.getState().clearSession()
         setMessage(action === 'verify' ? 'Email verified. You can now log in.' : 'Account updated. Sign in again with your current email and password.')
         setPassword(''); setConfirm(''); setDone(true)
       }

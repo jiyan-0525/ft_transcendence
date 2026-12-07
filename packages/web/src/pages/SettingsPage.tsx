@@ -32,7 +32,7 @@ export default function SettingsPage() {
     setBusy(true)
     try {
       await api.post('/auth/change-password', { current_password: current, new_password: password })
-      await useAuthStore.getState().logout()
+      useAuthStore.getState().clearSession()
       navigate('/login', { replace: true, state: { accountUpdated: true } })
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not change password.') }
     finally { setBusy(false) }
