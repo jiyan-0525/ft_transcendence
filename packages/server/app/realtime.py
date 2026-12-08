@@ -13,7 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import AuthSession, User
+from app.models import AuthSession, User, ConversationMember
+from app.friends import find_friendship
 
 router = APIRouter()
 
@@ -138,10 +139,38 @@ async def reader(connection: Connection) -> None:
             connection.enqueue({'type': 'ws:error', 'payload': {'code': 'INVALID_PAYLOAD', 'message': 'Use a JSON frame with type and optional payload.'}})
         elif frame['type'] == 'ping':
             connection.enqueue({'type': 'pong'})
+        elif frame['type'] in ('typing:start', 'typing:stop'):
+            await handle_typing(connection, frame)
         else:
             # No arbitrary user subscriptions or client-controlled recipient IDs.
             connection.enqueue({'type': 'ws:error', 'payload': {'code': 'UNSUPPORTED_EVENT', 'message': 'This event is not implemented.'}})
 
+def typing_peer(user_id: int, conversation_id: int) -> int | None:
+    """The other member of the conversation, if user_id may send typing events."""
+    with SessionLocal() as db:
+        member_ids = set(db.scalars(
+            select(ConversationMember.user_id).where(ConversationMember.conversation_id == conversation_id
+            )
+        ))
+        if user_id not in member_ids or len(member_ids) != 2:
+            return (None)
+        other_id = (member_ids - {user_id}).pop()
+        if find_friendship(db, user_id, other_id) is None:
+            return(None)
+        return(other_id)
+
+async def handle_typing(connection: Connection, frame: dict) -> None:
+    payload = frame.get('payload')
+    conversation_id = payload.get('conversationId') if isinstance(payload, dict) else None
+    if type(conversation_id) is not int:
+        connection.enqueue({'type': 'ws:error', 'payload': {'code': 'INVALID_PAYLOAD', 'message': 'conversationId must be a number.'}})
+        return
+    other_id = await run_in_threadpool(typing_peer, connection.user_id, conversation_id)
+    if other_id is None:
+        connection.enqueue({'type': 'ws:error', 'payload': {'code': 'FORBIDDEN', 'message': 'You cannot type in this conversation.'}})
+        return
+    hub.publish(other_id, frame['type'], {'conversationId': conversation_id, 'userId': connection.user_id})
+    
 
 @router.websocket('/ws')
 async def websocket_endpoint(socket: WebSocket):
