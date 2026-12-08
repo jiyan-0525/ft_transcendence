@@ -26,6 +26,7 @@ coverage.out
 playwright-report/
 test-results/
 .nyc_output/
+backup_before_reset.sql
 
 # Logs
 *.log

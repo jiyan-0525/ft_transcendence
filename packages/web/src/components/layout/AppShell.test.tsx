@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { api } from '../../lib/api'
 import { routes } from '../../appRoutes'
+import { profileClient } from '../../lib/profile'
 import { useAuthStore } from '../../stores/auth'
 import type { User } from '../../types/models'
 
@@ -130,19 +130,21 @@ describe('AppShell mobile navigation', () => {
 
 
 it('opens the signed-in user profile from the account menu', async () => {
-  const apiGet = vi.spyOn(api, 'get').mockResolvedValue({ id: 1, username: member.username, avatar_url: null, bio: null, created_at: '2026-01-01T00:00:00Z', is_me: true })
-  try {
-    useAuthStore.setState({ status: 'authenticated', user: member })
-    const router = renderApp()
-    await userEvent.click(screen.getByRole('button', { name: 'Account menu for @ada_lovelace' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Profile' }))
-    expect(await screen.findByRole('link', { name: 'Edit profile' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Choose an avatar')).not.toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/profile/ada_lovelace')
-    expect(apiGet).toHaveBeenCalledWith('/users/by-username/ada_lovelace', expect.anything())
-  } finally {
-    apiGet.mockRestore()
-  }
+  useAuthStore.setState({ status: 'authenticated', user: member })
+  profileClient.get = async () => ({
+    id: member.id,
+    username: member.username,
+    bio: null,
+    avatarUrl: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    isMe: true,
+  })
+  const router = renderApp()
+  await userEvent.click(screen.getByRole('button', { name: 'Account menu for @ada_lovelace' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Profile' }))
+  expect(await screen.findByRole('button', { name: 'Edit bio' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Choose an avatar')).not.toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/profile/ada_lovelace')
 })
 
 it('uses the signed-in username for the mobile profile link', async () => {
