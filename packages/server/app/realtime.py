@@ -42,6 +42,7 @@ class Connection:
     user_id: int
     token: str = field(repr=False)
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=64))
+    loop: asyncio.AbstractEventLoop = field(default_factory=asyncio.get_running_loop)
 
     closing: bool = False
 
@@ -78,13 +79,21 @@ class ConnectionHub:
     def connection_count(self, user_id: int) -> int:
         return len(self.connections.get(user_id, ()))
 
+    async def deliver(self, connection: Connection, event_type: str, payload: Any) -> None:
+        if await run_in_threadpool(session_user, connection.token) == connection.user_id:
+            connection.enqueue({'type': event_type, 'payload': payload})
+        else:
+            connection.enqueue(4401)
+
     async def send_user(self, user_id: int, event_type: str, payload: Any) -> None:
         """Server-only: caller must authorize recipients and commit domain data first."""
         for connection in tuple(self.connections.get(user_id, ())):
-            if await run_in_threadpool(session_user, connection.token) == user_id:
-                connection.enqueue({'type': event_type, 'payload': payload})
-            else:
-                connection.enqueue(4401)
+            await self.deliver(connection, event_type, payload)
+
+    def publish(self, user_id: int, event_type: str, payload: Any) -> None:
+        """Like send_user, but callable from sync route handlers. Does not wait."""
+        for connection in tuple(self.connections.get(user_id, ())):
+            asyncio.run_coroutine_threadsafe(self.deliver(connection, event_type, payload), connection.loop)
 
 
 hub = ConnectionHub()
