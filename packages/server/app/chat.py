@@ -6,6 +6,7 @@ from sqlalchemy import select, func, tuple_
 
 from app.auth       import DbSession, get_current_user, require_trusted_origin
 from app.models     import Conversation, ConversationMember, Message, User, Friendship
+from app.realtime   import hub
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -113,7 +114,11 @@ def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: 
     db.add(msg)
     db.commit()
     db.refresh(msg)
-    return message_response(msg)
+    response = message_response(msg)
+    payload = {"conversationId": conversation_id, "message": response.model_dump(mode="json")}
+    hub.publish(user.id, "chat:message", payload)
+    hub.publish(other_id, "chat:message", payload)
+    return response
 
 def message_response(msg: Message) -> MessageResponse:
     return(MessageResponse(
