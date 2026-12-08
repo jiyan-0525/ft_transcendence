@@ -10,11 +10,22 @@ The [protocol](../protocol.md#10-chat) is the contract for conversations and mes
 - A `403` on send means the two users are no longer friends. Keep showing the history, disable the input and show the server message.
 - A `404` means the conversation does not exist or the user is not a member. Treat both the same.
 
-There is no live delivery yet. New messages appear after a reload or a refetch. Live messages and "is typing" come with the WebSocket module.
+## Live updates over `/ws`
+
+The WebSocket contract is in [protocol §14](../protocol.md#14-websocket-planned).
+
+- Keep sending messages with REST. After the commit the server pushes `chat:message` with `{ conversationId, message }` to every open tab of **both** members. `message` has the same shape as the REST response, so the same mapper works.
+- The sender gets the event too. Deduplicate by `message.id`, because the REST response and the push can both arrive.
+- If the conversation is open, append the message and call `read`. If not, increase its `unread_count` in the inbox.
+- For "is typing", send `{ "type": "typing:start", "payload": { "conversationId": 12 } }` when the user starts typing and `typing:stop` when they stop or send. The other member receives `{ conversationId, userId }`. Hide the indicator after a few seconds without a new `typing:start`, because a `typing:stop` can get lost.
+- A `ws:error` with code `FORBIDDEN` means the users are no longer friends; disable the input as with a `403`.
+- After a reconnect, refetch the open conversation and the inbox over REST. Nothing is pushed for the time the socket was down.
 
 ## Verify locally
 
 1. Run `make up`, `make migrate` and `make test`, then `make dev` and `make web-dev`.
 2. Register two users and make them friends.
 3. As A, start a conversation with B and send two messages. As B, check that `GET /api/conversations` shows `unread_count: 2`.
-4. As B, call `read` and check that the count is 0. Remove the friendship and check that sending returns `403` while the history still loads.
+4. As B, call `read` and check that the count is 0.
+5. Open the app as A and B in two browsers. Send a message as A and check that it appears for B without a reload. Type as B and check that A sees the indicator.
+6. Remove the friendship and check that sending returns `403` while the history still loads.
