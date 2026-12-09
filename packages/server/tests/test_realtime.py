@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import User, AuthSession
+from app.models import User, AuthSession, Conversation
 from app.realtime import hub
 
 ORIGIN = {'Origin': 'http://localhost:5173'}
@@ -122,3 +122,49 @@ def test_password_reset_closes_existing_socket(browser, monkeypatch):
             ws.receive_json()
         assert error.value.code == 4401
     assert hub.connection_count(uid) == 0
+
+@pytest.fixture
+def friends(browser):
+    anna, anna_id = browser
+    suffix = uuid4().hex
+    account = {'username': 'ws_'+suffix, 'email': suffix+'@example.com', 'password': 'Aa1!aaaa'}
+    with TestClient(app, base_url='http://localhost:8000') as ben:
+        ben_id = ben.post('/api/auth/register', json=account).json()['id']
+        verify_account(ben, account['email'])
+        ben.post('/api/auth/login', json={'email': account['email'], 'password': account['password']})
+        try:
+            req = anna.post('/api/friends/requests', json={'user_id': ben_id}, headers=ORIGIN).json()
+            ben.post(f"/api/friends/requests/{req['id']}/accept", headers=ORIGIN)
+            conv_id = anna.post('/api/conversations', json={'user_id': ben_id}, headers=ORIGIN).json()['id']
+            yield anna, anna_id, ben, ben_id, conv_id
+        finally:
+            with SessionLocal() as db:
+                db.execute(delete(Conversation).where(Conversation.id == conv_id))
+                db.execute(delete(AuthSession).where(AuthSession.user_id == ben_id))
+                db.execute(delete(User).where(User.id == ben_id))
+                db.commit()
+
+def test_chat_message_is_pushed_to_both_members(friends):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws, \
+         ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_ws:
+        anna_ws.receive_json()
+        ben_ws.receive_json()
+        sent = anna.post(f'/api/conversations/{conv_id}/messages', json={'body': 'live!'}, headers=ORIGIN).json()
+        for ws in (anna_ws, ben_ws):
+            assert ws.receive_json() == {'type': 'chat:message', 'payload': {'conversationId': conv_id, 'message': sent}}
+
+
+def test_typing_is_forwarded_to_the_friend_only(friends):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws, \
+         ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_ws:
+        anna_ws.receive_json()
+        ben_ws.receive_json()
+        anna_ws.send_json({'type': 'typing:start', 'payload': {'conversationId': conv_id}})
+        assert ben_ws.receive_json() == {'type': 'typing:start', 'payload': {'conversationId': conv_id, 'userId': anna_id}}
+        anna_ws.send_json({'type': 'typing:start', 'payload': {'conversationId': 'x'}})
+        assert anna_ws.receive_json()['payload']['code'] == 'INVALID_PAYLOAD'
+        anna.delete(f'/api/friends/{ben_id}', headers=ORIGIN)
+        anna_ws.send_json({'type': 'typing:stop', 'payload': {'conversationId': conv_id}})
+        assert anna_ws.receive_json()['payload']['code'] == 'FORBIDDEN'

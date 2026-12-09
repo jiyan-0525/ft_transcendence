@@ -5,8 +5,8 @@ from pydantic   import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select, func, tuple_
 
 from app.auth       import DbSession, get_current_user, require_trusted_origin
-from app.friends    import find_friendship
-from app.models     import Conversation, ConversationMember, Message, User
+from app.models     import Conversation, ConversationMember, Message, User, Friendship
+from app.realtime   import hub
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -49,6 +49,12 @@ def find_other_member(db: DbSession, conversation_id: int, user_id: int) -> int:
             ConversationMember.user_id != user_id,
         )
     )
+def lock_friendship(db: DbSession, first_id: int, second_id: int) -> Friendship:
+    user_a_id, user_b_id = sorted((first_id, second_id))
+    return(db.scalar(select(Friendship).where(Friendship.user_a_id == user_a_id, 
+    Friendship.user_b_id == user_b_id).with_for_update())
+    )
+    
 
 def count_unread(db: DbSession, conversation_id: int, user_id: int) -> int:
     member = find_membership(db, conversation_id, user_id)
@@ -76,10 +82,8 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
     other = db.get(User, body.user_id)
     if other is None:
         raise HTTPException(404, "User not found.")
-    friendship = find_friendship(db, user.id, body.user_id)
-    if friendship is None:
+    if lock_friendship(db, user.id, body.user_id) is None:
         raise HTTPException(403, "You can only chat with friends.")
-    db.refresh(friendship, with_for_update=True)
 
     conv = find_conversation(db, user.id, body.user_id)
     if conv is None:
@@ -104,14 +108,17 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
 def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: CurrentUser, ) -> MessageResponse:
     find_membership(db, conversation_id, user.id)
     other_id = find_other_member(db, conversation_id, user.id)
-    if find_friendship(db, user.id, other_id) is None:
+    if lock_friendship(db, user.id, other_id) is None:
         raise HTTPException(403, "You can only message your friends.")
-
     msg = Message(conversation_id=conversation_id, sender_id=user.id, body=body.body)
     db.add(msg)
     db.commit()
     db.refresh(msg)
-    return message_response(msg)
+    response = message_response(msg)
+    payload = {"conversationId": conversation_id, "message": response.model_dump(mode="json")}
+    hub.publish(user.id, "chat:message", payload)
+    hub.publish(other_id, "chat:message", payload)
+    return response
 
 def message_response(msg: Message) -> MessageResponse:
     return(MessageResponse(
@@ -155,7 +162,10 @@ def list_conversations(db: DbSession, user: CurrentUser) -> list[ConversationRes
     result = []
     for conversation_id in conversation_ids:
         conv = db.get(Conversation, conversation_id)
-        other  = db.get(User, find_other_member(db,conversation_id, user.id))
+        other_id = find_other_member(db, conversation_id, user.id)
+        other = db.get(User, other_id) if other_id is not None else None
+        if other is None:
+            continue        
         result.append(ConversationResponse(
             id = conv.id,
             other_user_id = other.id,

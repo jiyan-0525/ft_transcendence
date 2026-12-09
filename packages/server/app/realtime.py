@@ -13,7 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import AuthSession, User
+from app.models import AuthSession, User, ConversationMember
+from app.friends import find_friendship
 
 router = APIRouter()
 
@@ -42,6 +43,7 @@ class Connection:
     user_id: int
     token: str = field(repr=False)
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=64))
+    loop: asyncio.AbstractEventLoop = field(default_factory=asyncio.get_running_loop)
 
     closing: bool = False
 
@@ -78,13 +80,21 @@ class ConnectionHub:
     def connection_count(self, user_id: int) -> int:
         return len(self.connections.get(user_id, ()))
 
+    async def deliver(self, connection: Connection, event_type: str, payload: Any) -> None:
+        if await run_in_threadpool(session_user, connection.token) == connection.user_id:
+            connection.enqueue({'type': event_type, 'payload': payload})
+        else:
+            connection.enqueue(4401)
+
     async def send_user(self, user_id: int, event_type: str, payload: Any) -> None:
         """Server-only: caller must authorize recipients and commit domain data first."""
         for connection in tuple(self.connections.get(user_id, ())):
-            if await run_in_threadpool(session_user, connection.token) == user_id:
-                connection.enqueue({'type': event_type, 'payload': payload})
-            else:
-                connection.enqueue(4401)
+            await self.deliver(connection, event_type, payload)
+
+    def publish(self, user_id: int, event_type: str, payload: Any) -> None:
+        """Like send_user, but callable from sync route handlers. Does not wait."""
+        for connection in tuple(self.connections.get(user_id, ())):
+            asyncio.run_coroutine_threadsafe(self.deliver(connection, event_type, payload), connection.loop)
 
 
 hub = ConnectionHub()
@@ -129,10 +139,38 @@ async def reader(connection: Connection) -> None:
             connection.enqueue({'type': 'ws:error', 'payload': {'code': 'INVALID_PAYLOAD', 'message': 'Use a JSON frame with type and optional payload.'}})
         elif frame['type'] == 'ping':
             connection.enqueue({'type': 'pong'})
+        elif frame['type'] in ('typing:start', 'typing:stop'):
+            await handle_typing(connection, frame)
         else:
             # No arbitrary user subscriptions or client-controlled recipient IDs.
             connection.enqueue({'type': 'ws:error', 'payload': {'code': 'UNSUPPORTED_EVENT', 'message': 'This event is not implemented.'}})
 
+def typing_peer(user_id: int, conversation_id: int) -> int | None:
+    """The other member of the conversation, if user_id may send typing events."""
+    with SessionLocal() as db:
+        member_ids = set(db.scalars(
+            select(ConversationMember.user_id).where(ConversationMember.conversation_id == conversation_id
+            )
+        ))
+        if user_id not in member_ids or len(member_ids) != 2:
+            return (None)
+        other_id = (member_ids - {user_id}).pop()
+        if find_friendship(db, user_id, other_id) is None:
+            return(None)
+        return(other_id)
+
+async def handle_typing(connection: Connection, frame: dict) -> None:
+    payload = frame.get('payload')
+    conversation_id = payload.get('conversationId') if isinstance(payload, dict) else None
+    if type(conversation_id) is not int:
+        connection.enqueue({'type': 'ws:error', 'payload': {'code': 'INVALID_PAYLOAD', 'message': 'conversationId must be a number.'}})
+        return
+    other_id = await run_in_threadpool(typing_peer, connection.user_id, conversation_id)
+    if other_id is None:
+        connection.enqueue({'type': 'ws:error', 'payload': {'code': 'FORBIDDEN', 'message': 'You cannot type in this conversation.'}})
+        return
+    hub.publish(other_id, frame['type'], {'conversationId': conversation_id, 'userId': connection.user_id})
+    
 
 @router.websocket('/ws')
 async def websocket_endpoint(socket: WebSocket):

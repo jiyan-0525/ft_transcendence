@@ -556,19 +556,20 @@ for a user and computes presence per user.
 ### 14.2 Envelope
 
 ```json
-{ "type": "chat:send", "payload": { "conversationId": "c1", "body": "Hi" } }
+{ "type": "typing:start", "payload": { "conversationId": 12 } }
 ```
 
-Both fields are required. Unknown types and invalid payloads are rejected with
+`type` is required. Unknown types and invalid payloads are rejected with
 `ws:error` and never crash the hub.
 
 ### 14.3 Client → server
 
 | Type | Payload | Notes |
 |---|---|---|
-| `chat:send` | `{ conversationId, body, clientId }` | Persisted before broadcast |
-| `chat:read` | `{ conversationId, messageId }` | Advance the read cursor |
-| `typing:start` / `typing:stop` | `{ conversationId }` | Ephemeral, not persisted |
+| `ping` | none | **Implemented.** Answered with `pong` |
+| `typing:start` / `typing:stop` | `{ conversationId }` | **Implemented.** Ephemeral, not persisted. Forwarded to the other member only if the sender is a member and still a friend |
+| `chat:send` | `{ conversationId, body, clientId }` | Not implemented. Send over REST (`POST /api/conversations/{id}/messages`, §10) |
+| `chat:read` | `{ conversationId, messageId }` | Not implemented. Use `POST /api/conversations/{id}/read` |
 | `presence:subscribe` | `{ userIds }` | Friends or visible profiles only |
 | `notifications:ack` | `{ notificationId }` | Mark delivered/read according to the endpoint used |
 
@@ -576,13 +577,14 @@ Both fields are required. Unknown types and invalid payloads are rejected with
 
 | Type | Payload | Notes |
 |---|---|---|
-| `chat:message` | `{ conversationId, message }` | Persisted message |
+| `chat:message` | `{ conversationId, message }` | **Implemented.** Sent to every tab of both members after the message is committed. `message` has the same snake_case shape as the REST response (§10) |
+| `typing:start` / `typing:stop` | `{ conversationId, userId }` | **Implemented.** `userId` is the member who is typing |
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
 | `notification:new` | `{ notification }` | Persisted notification |
 | `presence:update` | `{ userId, online }` | Per-user presence |
 | `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
 | `event:changed` | `{ eventId, action }` | Optional live update |
-| `ws:error` | `{ code, message }` | Invalid frame or forbidden action |
+| `ws:error` | `{ code, message }` | Invalid frame or forbidden action. Codes: `INVALID_PAYLOAD` (bad JSON, missing `type`, `conversationId` not a number), `FORBIDDEN` (not a member or no longer friends), `UNSUPPORTED_EVENT` (type not implemented) |
 
 ### 14.5 Reconnect
 
@@ -602,7 +604,8 @@ is pushed.
 1. Session cookie versus bearer-only for the SPA; both may be supported.
 2. Final visibility policy for `COMMUNITY` content: `403` versus `404` for
    non-members.
-3. Whether typing indicators and read receipts are in scope for Week 2 or Week 3.
+3. Whether live read receipts (`chat:read`) are in scope. Typing indicators are
+   implemented (§14).
 4. Signed media URLs versus authenticated streaming for large files.
 5. API versioning (`/api/v1`) before the first public demo.
 
@@ -635,3 +638,10 @@ password/email changes, verification/reset links and Admin-only user/role/sessio
 management are documented in [the account handoff](handoff/account-security-admin.md).
 Existing accounts retain access through the migration. Community roles and account
 retention/anonymisation are separate work; no private-message staff override exists.
+
+## Live chat delivery (2026-12-08)
+
+`chat:message` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
+Messages are still sent over REST; the server pushes them after the commit, so
+nothing is lost if a socket is down. Clients fetch missed messages over REST after
+a reconnect. See [the chat handoff](handoff/chat-frontend.md).
