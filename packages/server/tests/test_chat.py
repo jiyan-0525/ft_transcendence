@@ -243,7 +243,7 @@ def test_unfriend_waits_for_locked_friendship():
                 db.commit()
         
             
-def test_start_conversation_fails_when_unfriend_holds_lock():    
+def test_send_fails_when_unfriend_holds_lock():    
     ids, conv_id = [], None
     with TestClient(app, base_url="https://testserver") as anna, \
          TestClient(app, base_url="https://testserver") as ben:
@@ -282,7 +282,7 @@ def test_start_conversation_fails_when_unfriend_holds_lock():
                 db.execute(delete(User).where(User.id.in_(ids)))
                 db.commit()
 
-def test_send_fails_when_unfriend_holds_lock():
+def test_start_conversation_fails_when_unfriend_holds_lock():
     ids, conv_id = [], None
     with TestClient(app, base_url="https://testserver") as anna, \
          TestClient(app, base_url="https://testserver") as ben:
@@ -317,4 +317,3 @@ def test_send_fails_when_unfriend_holds_lock():
                     db.execute(delete(Conversation).where(Conversation.id == conv_id))
                 db.execute(delete(User).where(User.id.in_(ids)))
                 db.commit()
-                
