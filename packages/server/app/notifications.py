@@ -17,8 +17,9 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 def notify(db: DbSession, recipient_id: int, actor_id: int, kind: str, resource_id: int):
     if recipient_id != actor_id:
-        db.add(Notification(recipient_id=recipient_id, actor_id=actor_id, kind=kind, resource_id=resource_id))
-
+        notification = Notification(recipient_id=recipient_id, actor_id=actor_id, kind=kind, resource_id=resource_id)
+        db.add(notification)
+        db.info.setdefault('new_notifications', []).append(notification)    
 
 class NotificationResponse(BaseModel):
     id: int

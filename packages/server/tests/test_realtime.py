@@ -168,3 +168,17 @@ def test_typing_is_forwarded_to_the_friend_only(friends):
         anna.delete(f'/api/friends/{ben_id}', headers=ORIGIN)
         anna_ws.send_json({'type': 'typing:stop', 'payload': {'conversationId': conv_id}})
         assert anna_ws.receive_json()['payload']['code'] == 'FORBIDDEN'
+
+def test_notification_is_pushed_after_commit(friends):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws:
+        anna_ws.receive_json()
+        ben.delete(f'/api/friends/{anna_id}', headers=ORIGIN)
+        req = ben.post('/api/friends/requests', json={'user_id': anna_id}, headers=ORIGIN)
+        assert req.status_code == 201, req.text
+        frame = anna_ws.receive_json()
+        assert frame['type'] == 'notification:new'
+        assert frame['payload']['kind'] == 'friend_requested'
+        assert frame['payload']['actorId'] == ben_id
+        newest = anna.get('/api/notifications').json()[0]
+        assert newest['id'] == frame['payload']['id']
