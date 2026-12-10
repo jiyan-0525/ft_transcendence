@@ -41,7 +41,7 @@ def find_membership(db: DbSession, conversation_id: int, user_id: int) -> Conver
         raise HTTPException(404, "Conversation not found")
     return(member)
 
-def find_other_member(db: DbSession, conversation_id: int, user_id: int) -> int:
+def find_other_member(db: DbSession, conversation_id: int, user_id: int) -> int | None:
     return db.scalar(
         select(ConversationMember.user_id).where(
             ConversationMember.conversation_id == conversation_id,
@@ -107,6 +107,8 @@ def start_conversation(body: ConversationInput, db: DbSession, user: CurrentUser
 def send_message(conversation_id: int, body: MessageInput, db: DbSession, user: CurrentUser, ) -> MessageResponse:
     find_membership(db, conversation_id, user.id)
     other_id = find_other_member(db, conversation_id, user.id)
+    if other_id is None:
+        raise HTTPException(404, "Conversation not found")
     if lock_friendship(db, user.id, other_id) is None:
         raise HTTPException(403, "You can only message your friends.")
     msg = Message(conversation_id=conversation_id, sender_id=user.id, body=body.body)
