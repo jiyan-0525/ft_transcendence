@@ -8,7 +8,8 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import select, event
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
@@ -170,7 +171,18 @@ async def handle_typing(connection: Connection, frame: dict) -> None:
         connection.enqueue({'type': 'ws:error', 'payload': {'code': 'FORBIDDEN', 'message': 'You cannot type in this conversation.'}})
         return
     hub.publish(other_id, frame['type'], {'conversationId': conversation_id, 'userId': connection.user_id})
-    
+
+
+@event.listens_for(Session, 'after_commit')
+def push_new_notification(db: Session) -> None:
+    for n in db.info.pop('new_notifications', []):
+        hub.publish(n.recipient_id, 'notification:new', {'id': n.id,'kind': n.kind, 'actorId': n.actor_id, 'resourceId': n.resource_id})
+
+
+@event.listens_for(Session, 'after_rollback')
+def drop_new_notification(db: Session) -> None:
+    db.info.pop('new_notifications', None)
+
 
 @router.websocket('/ws')
 async def websocket_endpoint(socket: WebSocket):

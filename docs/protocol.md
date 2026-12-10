@@ -580,7 +580,7 @@ for a user and computes presence per user.
 | `chat:message` | `{ conversationId, message }` | **Implemented.** Sent to every tab of both members after the message is committed. `message` has the same snake_case shape as the REST response (§10) |
 | `typing:start` / `typing:stop` | `{ conversationId, userId }` | **Implemented.** `userId` is the member who is typing |
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
-| `notification:new` | `{ notification }` | Persisted notification |
+| `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Refetch `GET /api/notifications` and the unread count for the full item |
 | `presence:update` | `{ userId, online }` | Per-user presence |
 | `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
 | `event:changed` | `{ eventId, action }` | Optional live update |
@@ -641,7 +641,7 @@ retention/anonymisation are separate work; no private-message staff override exi
 
 ## Live chat delivery (2026-12-08)
 
-`chat:message` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
+`chat:message`, `notification:new` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
 Messages are still sent over REST; the server pushes them after the commit, so
 nothing is lost if a socket is down. Clients fetch missed messages over REST after
 a reconnect. See [the chat handoff](handoff/chat-frontend.md).
