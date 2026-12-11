@@ -1,21 +1,79 @@
-# Event organizer management
+# Events backend foundation and organizer management
 
-This increment builds on the existing `events.py` / `event_schemas.py`, five
-create/read/RSVP routes, `Event` and `EventParticipant` models, and migration
-`d570659fcbb8`. It adds no tables, dependencies, frontend changes or migrations.
-Events are independent of communities and friendships.
+**Owner:** B / Julie  
+**Last updated:** 2026-12-11  
+**Status:** Backend implemented on `feat/events-foundation`; frontend integration and live notification delivery remain follow-up work. Implementation on this branch does not mean the feature is already merged into `master`.
 
-## Routes
+## Delivery status
 
-| Method | Route | Response |
+| Area | Status | Evidence |
 |---|---|---|
-| PATCH | `/api/events/{event_id}` | Updated `EventRead`, 200 |
-| POST | `/api/events/{event_id}/cancel` | Cancelled `EventRead`, 200 |
-| GET | `/api/events/{event_id}/participants` | Paginated roster, 200 |
-| DELETE | `/api/events/{event_id}/participants/{user_id}` | Empty response, 204 |
+| Event and participant models, constraints and migration | Implemented | `models.py`; migration `d570659fcbb8` |
+| Create, list, detail and viewer-specific registration fields | Implemented | `events.py`, `event_schemas.py` |
+| Organizer/registration filters and pagination | Implemented | GET list: `scope`, `status`, `page`, `limit` |
+| RSVP, withdrawal, duplicate requests and capacity locking | Implemented | `events.py`; RSVP functional and concurrency tests |
+| Organizer editing, cancellation, participant list/removal | Implemented | `event_management.py`, `event_management_schemas.py` |
+| Shared cover upload/read, binding, replacement and retention | Implemented | Existing media service plus event reference checks |
+| Durable change/cancellation/removal notifications | Implemented | Shared `notify()`; notification and rollback tests |
+| Multi-account Swagger acceptance | Completed by Julie | Register, edit/notify, remove/re-entry denial, cancel/notify |
+| Event frontend pages | Pending D integration | Reuse the contracts below |
+| WebSocket delivery of event notifications | Pending Jinks integration | Persist first; deliver after commit |
+
+Automated coverage is in `tests/test_events.py`, `tests/test_events_concurrency.py`
+and `tests/test_event_management.py`. Run `make up && make test`; record the
+current CI result in the PR rather than treating test coverage as proof of a
+particular remote run. Review, merge, UI acceptance and live-delivery acceptance
+remain distinct from backend implementation.
+
+Events are independent of communities and friendships. Any authenticated,
+verified, active user can create multiple events and register for multiple
+events. Organizers do not automatically occupy a place; they may explicitly RSVP.
+
+The initial foundation adds `Event`, `EventParticipant` and migration
+`d570659fcbb8`. The later organizer-management increment reuses those tables and
+adds no further migration.
+
+## Complete route inventory
+
+| Method | Route | Response / purpose |
+|---|---|---|
+| POST | `/api/events` | Create an event, `EventRead`, 201 |
+| GET | `/api/events` | Paginated event list, 200 |
+| GET | `/api/events/{event_id}` | Event detail and viewer RSVP state, 200 |
+| POST | `/api/events/{event_id}/rsvp` | Register/rejoin, 201; already registered, 200 |
+| DELETE | `/api/events/{event_id}/rsvp` | Withdraw own RSVP, 204 |
+| PATCH | `/api/events/{event_id}` | Organizer updates event, `EventRead`, 200 |
+| POST | `/api/events/{event_id}/cancel` | Organizer cancels event, `EventRead`, 200 |
+| GET | `/api/events/{event_id}/participants` | Organizer reads paginated roster, 200 |
+| DELETE | `/api/events/{event_id}/participants/{user_id}` | Organizer removes attendee, 204 |
+
+## Creation, listing and detail
+
+Create accepts title, description, location, starts_at, ends_at, capacity and an
+optional cover_media_id. The organizer comes from the session, not the payload.
+See `EventCreate` for field limits and `EventRead` for the response fields.
+Starts/ends require timezones, start must be in the future, and end must follow
+start.
+
+Examples:
+
+- `GET /api/events?scope=all&page=1&limit=20`: all readable events.
+- `GET /api/events?scope=organized`: events created by the current user.
+- `GET /api/events?scope=registered`: current user's registration history,
+  including CANCELLED and REMOVED registrations.
+- `GET /api/events?status=SCHEDULED`: only scheduled events.
+
+List responses contain items, total, page, limit and has_more. Sorting is
+starts_at ascending, then event ID ascending. There is no keyword search or
+arbitrary organizer-ID filter in this increment. Detail/list items include
+confirmed_count, remaining_places, my_rsvp_status, is_organizer, can_rsvp and
+rsvp_blocked_reason. The RSVP endpoint revalidates these rules under a lock;
+display fields are not an authorization credential.
+
+## Organizer permissions
 
 Every route requires the existing authenticated, verified, active session. Only
-the event organizer may perform these operations. ADMIN/MODERATOR do not gain
+the event organizer may edit/cancel the event, view its roster or remove attendees. ADMIN/MODERATOR do not gain
 organizer powers in this increment. Non-organizers receive 403, including roster
 reads. Mutations also use the existing trusted-Origin check. Unknown events or
 events whose organizer is inactive return 404. IDs use positive 32-bit integers.
