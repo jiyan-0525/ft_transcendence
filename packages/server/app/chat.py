@@ -133,9 +133,10 @@ def message_response(msg: Message) -> MessageResponse:
 
 
 @router.get("/{conversation_id}/messages")
-def list_messages(conversation_id: int, user: CurrentUser, db: DbSession, before: int | None = None) -> list[MessageResponse]:
+def list_messages(conversation_id: int, user: CurrentUser, db: DbSession, before: int | None = None, after: int | None = None) -> list[MessageResponse]:
     find_membership(db, conversation_id, user.id)
-
+    if before is not None and after is not None:
+        raise HTTPException(400, "Use either before or after, not both.")
     query = select(Message).where(Message.conversation_id == conversation_id)
 
     if before is not None:
@@ -143,10 +144,15 @@ def list_messages(conversation_id: int, user: CurrentUser, db: DbSession, before
         if cursor is None or cursor.conversation_id != conversation_id:
             raise HTTPException(404, "Message not found.")
         query = query.where(tuple_(Message.created_at, Message.id) < (cursor.created_at, cursor.id))
-
-    messages = db.scalars(
-        query.order_by(Message.created_at.desc(), Message.id.desc()).limit(50)
-    )
+    if after is not None:
+        cursor = db.get(Message, after)
+        if cursor is None or cursor.conversation_id != conversation_id:
+            raise HTTPException(404, "Message not found.")
+        query = query.where(tuple_(Message.created_at, Message.id) > (cursor.created_at, cursor.id))
+        order = (Message.created_at.asc(), Message.id.asc())
+    else:
+        order = (Message.created_at.desc(), Message.id.desc())
+    messages = db.scalars(query.order_by(*order).limit(50))
 
     result = []
     for m in messages:

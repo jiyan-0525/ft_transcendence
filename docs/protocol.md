@@ -480,7 +480,7 @@ A conversation is between exactly two users. It contains `id`, `other_user_id`, 
 |---|---|---|
 | GET | `/api/conversations` | 200 with an array of my conversations. Empty array if none. |
 | POST | `/api/conversations` | Body `{ "user_id": 7 }`. 201 with the conversation. Returns the existing one if the pair already has one. |
-| GET | `/api/conversations/{id}/messages` | 200 with up to 50 messages, newest first. `?before={message_id}` returns the 50 older than that message. |
+| GET | `/api/conversations/{id}/messages` | 200 with up to 50 messages, newest first. `?before={message_id}` returns the 50 older than that message. `?after={message_id}` returns up to 50 newer ones, **oldest first**, for catching up after a reconnect. |
 | POST | `/api/conversations/{id}/messages` | Body `{ "body": "..." }`. 201 with the message. |
 | POST | `/api/conversations/{id}/read` | 204. Marks everything up to now as read. |
 
@@ -491,10 +491,10 @@ Rules:
 - Not a member, or the conversation does not exist → `404`. The response does not reveal whether the conversation exists.
 - Starting a conversation with yourself → `422`. Unknown user → `404`.
 - `body` is trimmed and must be 1–2000 characters → otherwise `422`.
-- A `before` cursor that is unknown or belongs to another conversation → `404`. An empty array means the start of the history.
+- A `before` or `after` cursor that is unknown or belongs to another conversation → `404`. Both at once → `400`. An empty array means the start of the history (`before`) or that the client is up to date (`after`).
 - `unread_count` counts messages from the other member that are newer than my last `read` call. My own messages never count.
 
-Live delivery and typing indicators come with the WebSocket (§14). Until then the client reloads to see new messages.
+New messages, typing and online status arrive over the WebSocket (§14).
 
 ---
 
@@ -589,10 +589,14 @@ for a user and computes presence per user.
 ### 14.5 Reconnect
 
 1. The client reconnects with the same session.
-2. It sends its last message cursor per conversation.
-3. The server returns rows after the cursor (or the client fetches them over REST).
-4. The client fetches the unread notification count.
-5. Presence is recomputed from active sockets.
+2. For the open conversation it calls `GET /api/conversations/{id}/messages?after={last id}`
+   and repeats with the last returned id until the array is empty.
+3. It refetches `GET /api/conversations` for the unread counts of all other conversations.
+4. It refetches the notification list and unread count.
+5. Presence starts empty; the server sends `presence:update` for every friend who is
+   online right after `ws:ready`.
+
+Nothing is replayed over the socket. Missed data always comes from REST.
 
 No message is lost because every message and notification is persisted before it
 is pushed.
