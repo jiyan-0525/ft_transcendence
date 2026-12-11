@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import anyio
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -66,3 +67,34 @@ def status(db: DbSession):
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Database unavailable.") from exc
     return {"status": "ok", "database": "ok"}
+
+
+def _register_frontend() -> None:
+    """Serve the built SPA in the combined deployment image, if configured.
+
+    Registered last so every API/WebSocket route above wins. Unknown
+    non-API paths fall back to index.html for client-side routing.
+    """
+    dist = settings.frontend_dist
+    if dist is None:
+        return
+    dist = dist.resolve()
+    index = dist / "index.html"
+    if not index.is_file():
+        return
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str):
+        if (
+            full_path == "api"
+            or full_path.startswith(("api/", "ws", "docs", "redoc"))
+            or full_path == "openapi.json"
+        ):
+            raise HTTPException(404, "Not found.")
+        candidate = (dist / full_path).resolve() if full_path else index
+        if candidate.is_file() and candidate.is_relative_to(dist):
+            return FileResponse(candidate)
+        return FileResponse(index)
+
+
+_register_frontend()

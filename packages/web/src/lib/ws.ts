@@ -16,8 +16,20 @@ export type WebSocketClientOptions = {
   WebSocketImpl?: typeof WebSocket
 }
 
-const DEFAULT_WS_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL) || '/ws'
+function defaultWsUrl(): string {
+  const configured =
+    typeof import.meta !== 'undefined' ? import.meta.env?.VITE_WS_URL : undefined
+  // A relative value such as '/ws' is not a valid WebSocket URL in browsers;
+  // derive an absolute same-origin URL from the page location instead.
+  if (configured && !configured.startsWith('/')) return configured
+  if (typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${protocol}//${window.location.host}/ws`
+  }
+  return '/ws'
+}
+
+const DEFAULT_WS_URL = defaultWsUrl()
 
 const DEFAULTS = {
   heartbeatIntervalMs: 30_000,

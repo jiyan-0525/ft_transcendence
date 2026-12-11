@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     ws_idle_seconds: float = Field(default=90, gt=0)
     ws_max_message_bytes: int = Field(default=16384, gt=0)
     media_root: Path = ROOT_DIR / "data" / "uploads"
+    # Built frontend directory served by the API in the combined deployment
+    # image (deploy/render.Dockerfile). Unset for API-only local development.
+    frontend_dist: Path | None = None
     media_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     media_max_pixels: int = Field(default=20_000_000, gt=0)
     media_user_max_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
