@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.config import settings
-from app.models import Article, MediaFile, User, Post, Listing, ListingMedia
+from app.models import Article, MediaFile, User, Post, Listing, ListingMedia, Event
 from app.visibility import post_read_condition
 from app.media_lifecycle import consume_attempt, storage_lock, check_capacity
 
@@ -131,12 +131,24 @@ def read_image(media_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
         .where(ListingMedia.media_id == media_id, User.is_active.is_(True))
         .limit(1)
     )
+
+    shared_event = db.scalar(
+        select(Event.id)
+        .join(User, Event.organizer_id == User.id)
+        .where(
+            Event.cover_media_id == media_id,
+            User.is_active.is_(True),
+        )
+        .limit(1)
+    )
+
     if row is None or (
         row.owner_id != user.id
         and shared_avatar is None
         and shared_post is None
         and shared_article is None
         and shared_listing is None
+        and shared_event is None
     ):
         raise HTTPException(404, "Image not found.")
     path = media_path(row.storage_key)

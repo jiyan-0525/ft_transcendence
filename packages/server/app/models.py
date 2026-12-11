@@ -137,7 +137,7 @@ class FriendRequest(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), server_default="PENDING")
-    # When the request was created.
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -156,7 +156,7 @@ class Friendship(Base):
             name="uq_friendships_pair"
     ),
 )
-    # Unique ID for each friendship.
+    # Unique ID for each friendship (pair).
     id: Mapped[int] = mapped_column(primary_key=True)
     #Deleted automatically if one of the ids is is deleted(CASCADE)
     user_a_id: Mapped[int] = mapped_column(
@@ -165,7 +165,7 @@ class Friendship(Base):
     user_b_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    # When the two users became friends (set automatically by the database).
+
     created_at: Mapped[datetime] =mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -180,6 +180,7 @@ class MediaFile(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    
     # None while referenced; reset when the final domain reference is removed.
     unreferenced_since: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
@@ -384,3 +385,117 @@ class ListingMedia(Base):
         index=True,
     )
     position: Mapped[int] = mapped_column()
+
+
+class Event(Base):
+    __tablename__ = "events"
+    __table_args__ = (
+        CheckConstraint(
+            "ends_at > starts_at",
+            name="ck_events_time_order",
+        ),
+        CheckConstraint(
+            "capacity BETWEEN 1 AND 100000",
+            name="ck_events_capacity",
+        ),
+        CheckConstraint(
+            "status IN ('SCHEDULED', 'CANCELLED')",
+            name="ck_events_status",
+        ),
+        CheckConstraint(
+            "(status = 'CANCELLED') = (cancelled_at IS NOT NULL)",
+            name="ck_events_cancelled_at",
+        ),
+        Index("ix_events_starts_at_id", "starts_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    # use exsiting user id as foreign key
+    organizer_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+    )
+
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    location: Mapped[str] = mapped_column(String(200))
+
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    capacity: Mapped[int] = mapped_column()
+
+    status: Mapped[str] = mapped_column(
+        String(16),
+        server_default="SCHEDULED",
+    )
+
+    #referencing exsiting media, can be null when creating event
+    cover_media_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "media_files.id",
+            name="fk_events_cover_media_id",
+            ondelete="RESTRICT",
+        ),
+        index=True,
+    )
+
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+
+class EventParticipant(Base):
+    __tablename__ = "event_participants"
+
+    # unique member in single event
+    __table_args__ = (
+        UniqueConstraint(
+            "event_id",
+            "user_id",
+            name="uq_event_participants_event_user",
+        ),
+        CheckConstraint(
+            "status IN ('GOING', 'CANCELLED', 'REMOVED')",
+            name="ck_event_participants_status",
+        ),
+        Index(
+            "ix_event_participants_event_status",
+            "event_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"),
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(16),
+        server_default="GOING",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
