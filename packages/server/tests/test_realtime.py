@@ -148,8 +148,9 @@ def test_chat_message_is_pushed_to_both_members(friends):
     anna, anna_id, ben, ben_id, conv_id = friends
     with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws, \
          ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_ws:
-        anna_ws.receive_json()
-        ben_ws.receive_json()
+        for ws in (anna_ws, ben_ws):
+            assert ws.receive_json()['type'] == 'ws:ready'
+            assert ws.receive_json()['type'] == 'presence:update'
         sent = anna.post(f'/api/conversations/{conv_id}/messages', json={'body': 'live!'}, headers=ORIGIN).json()
         for ws in (anna_ws, ben_ws):
             assert ws.receive_json() == {'type': 'chat:message', 'payload': {'conversationId': conv_id, 'message': sent}}
@@ -159,8 +160,9 @@ def test_typing_is_forwarded_to_the_friend_only(friends):
     anna, anna_id, ben, ben_id, conv_id = friends
     with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws, \
          ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_ws:
-        anna_ws.receive_json()
-        ben_ws.receive_json()
+        for ws in (anna_ws, ben_ws):
+            assert ws.receive_json()['type'] == 'ws:ready'
+            assert ws.receive_json()['type'] == 'presence:update'
         anna_ws.send_json({'type': 'typing:start', 'payload': {'conversationId': conv_id}})
         assert ben_ws.receive_json() == {'type': 'typing:start', 'payload': {'conversationId': conv_id, 'userId': anna_id}}
         anna_ws.send_json({'type': 'typing:start', 'payload': {'conversationId': 'x'}})
@@ -182,3 +184,19 @@ def test_notification_is_pushed_after_commit(friends):
         assert frame['payload']['actorId'] == ben_id
         newest = anna.get('/api/notifications').json()[0]
         assert newest['id'] == frame['payload']['id']
+
+def test_presence_counts_tabs_per_user(friends):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws:
+        anna_ws.receive_json()
+        with ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_tab1:
+            ben_tab1.receive_json()
+            assert ben_tab1.receive_json() == {'type': 'presence:update', 'payload': {'userId': anna_id, 'online': True}}
+            assert anna_ws.receive_json() == {'type': 'presence:update', 'payload': {'userId': ben_id, 'online': True}}
+            with ben.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as ben_tab2:
+                ben_tab2.receive_json()
+            assert hub.connection_count(ben_id) == 1
+            anna_ws.send_json({'type': 'ping'})
+            assert anna_ws.receive_json() == {'type': 'pong'}
+        assert anna_ws.receive_json() == {'type': 'presence:update', 'payload': {'userId': ben_id, 'online': False}}
+

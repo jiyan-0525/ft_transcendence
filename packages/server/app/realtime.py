@@ -8,13 +8,13 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select, event
+from sqlalchemy import select, event, or_
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import AuthSession, User, ConversationMember
+from app.models import AuthSession, User, ConversationMember, Friendship
 from app.friends import find_friendship
 
 router = APIRouter()
@@ -100,6 +100,16 @@ class ConnectionHub:
 
 hub = ConnectionHub()
 
+def friend_ids(user_id: int) -> list[int]:
+    with SessionLocal() as db:
+        rows = db.execute(select(Friendship.user_a_id, Friendship.user_b_id).where(
+            or_(Friendship.user_a_id == user_id, Friendship.user_b_id == user_id)
+        ))
+        return([b if a == user_id else a for a, b in rows])
+
+def announce(user_id: int, friends: list[int], online: bool) -> None:
+    for friend_id in friends:
+        hub.publish(friend_id, 'presence:update', {'userId': user_id, 'online': online})
 
 async def writer(connection: Connection) -> None:
     while True:
@@ -194,10 +204,16 @@ async def websocket_endpoint(socket: WebSocket):
     if user_id is None:
         await socket.close(code=4401)
         return
+    friends = await run_in_threadpool(friend_ids, user_id)
     await socket.accept()
     connection = Connection(socket, user_id, token)
     hub.add(connection)
     connection.enqueue({'type': 'ws:ready', 'payload': {'userId': user_id}})
+    for friend_id in friends:
+        if hub.connection_count(friend_id) > 0:
+            connection.enqueue({'type': 'presence:update', 'payload': {'userId': friend_id, 'online': True}})
+    if hub.connection_count(user_id) == 1:
+        announce(user_id, friends, True)
     async def serve(worker) -> None:
         try:
             await worker(connection)
@@ -224,3 +240,7 @@ async def websocket_endpoint(socket: WebSocket):
         pass
     finally:
         hub.remove(connection)
+        if hub.connection_count(user_id) == 0:
+            with anyio.CancelScope(shield=True):
+                friends = await run_in_threadpool(friend_ids, user_id)
+            announce(user_id, friends, False)

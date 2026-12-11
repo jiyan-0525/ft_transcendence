@@ -570,7 +570,7 @@ for a user and computes presence per user.
 | `typing:start` / `typing:stop` | `{ conversationId }` | **Implemented.** Ephemeral, not persisted. Forwarded to the other member only if the sender is a member and still a friend |
 | `chat:send` | `{ conversationId, body, clientId }` | Not implemented. Send over REST (`POST /api/conversations/{id}/messages`, §10) |
 | `chat:read` | `{ conversationId, messageId }` | Not implemented. Use `POST /api/conversations/{id}/read` |
-| `presence:subscribe` | `{ userIds }` | Friends or visible profiles only |
+| `presence:subscribe` | `{ userIds }` | Not implemented. Friends' presence is sent automatically (§14.4) |
 | `notifications:ack` | `{ notificationId }` | Mark delivered/read according to the endpoint used |
 
 ### 14.4 Server → client
@@ -581,7 +581,7 @@ for a user and computes presence per user.
 | `typing:start` / `typing:stop` | `{ conversationId, userId }` | **Implemented.** `userId` is the member who is typing |
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
 | `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Refetch `GET /api/notifications` and the unread count for the full item |
-| `presence:update` | `{ userId, online }` | Per-user presence |
+| `presence:update` | `{ userId, online }` | **Implemented.** Friends only. A user is online while at least one tab is connected; friends get `online: true` on the first tab and `online: false` when the last tab closes. Right after `ws:ready`, a new socket gets one `online: true` frame per friend who is already online |
 | `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
 | `event:changed` | `{ eventId, action }` | Optional live update |
 | `ws:error` | `{ code, message }` | Invalid frame or forbidden action. Codes: `INVALID_PAYLOAD` (bad JSON, missing `type`, `conversationId` not a number), `FORBIDDEN` (not a member or no longer friends), `UNSUPPORTED_EVENT` (type not implemented) |
@@ -641,7 +641,7 @@ retention/anonymisation are separate work; no private-message staff override exi
 
 ## Live chat delivery (2026-12-08)
 
-`chat:message`, `notification:new` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
+`chat:message`, `notification:new`, `presence:update` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
 Messages are still sent over REST; the server pushes them after the commit, so
 nothing is lost if a socket is down. Clients fetch missed messages over REST after
 a reconnect. See [the chat handoff](handoff/chat-frontend.md).
