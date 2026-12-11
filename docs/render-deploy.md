@@ -31,8 +31,10 @@ image; build context is the repository root). The local `deploy/api.Dockerfile`,
    - `AUTH_ALLOWED_ORIGIN` and `PUBLIC_APP_URL`: the service's public URL,
      e.g. `https://ft-transcendence.onrender.com` (no trailing slash; adjust
      if Render suffixed the URL).
-   - `SMTP_*`: a real relay (587 + STARTTLS — the mailer has no implicit-TLS
-     465 support).
+   - Mail: either set `BREVO_API_KEY` (Brevo HTTP API over HTTPS; also set
+     `SMTP_FROM` to a Brevo-verified sender — this is the free-plan path), or
+     fill `SMTP_*` for a real relay on a paid instance (587 + STARTTLS — the
+     mailer has no implicit-TLS 465 support).
 4. Wait for the first deploy; `GET /api/health` is the health check. Visit
    the service URL and register a test account.
 
@@ -43,9 +45,11 @@ image; build context is the repository root). The local `deploy/api.Dockerfile`,
   redeploy/restart. Point `MEDIA_ROOT` at a persistent disk (paid only) to
   keep images.
 - **Free services cannot send SMTP** (ports 25/465/587 blocked; 25 is blocked
-  on every plan). Registration requires a verification email, so sign-up
-  cannot complete on free without an HTTPS-API mail provider (code change)
-  or a paid instance using SMTP 587.
+  on every plan), but HTTPS is open: with `BREVO_API_KEY` set the mailer
+  sends verification/reset mail through the Brevo HTTP API instead, so
+  registration works on free. Without it (and without a paid instance using
+  SMTP 587) registration fails with "Email delivery is unavailable" and no
+  account is created.
 - Free Postgres is 1 GB and **expires 30 days after creation** (14-day grace
   period to upgrade before deletion).
 

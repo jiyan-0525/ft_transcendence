@@ -37,9 +37,13 @@ services:
         sync: false
       - key: PUBLIC_APP_URL
         sync: false
-      # Email delivery (required for verification/reset mails; Render free
-      # services block SMTP ports 25/465/587, so this only delivers on a
-      # paid instance using 587 + STARTTLS).
+      # Email delivery (required for verification/reset mails). Render free
+      # services block SMTP ports 25/465/587, so on free use the Brevo HTTP
+      # API instead: set BREVO_API_KEY and a verified SMTP_FROM sender, and
+      # the SMTP_* values below are ignored. On a paid instance the SMTP
+      # relay (587 + STARTTLS) also works.
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
