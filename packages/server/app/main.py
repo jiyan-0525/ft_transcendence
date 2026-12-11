@@ -14,6 +14,7 @@ from app.notifications import router as notifications_router
 from app.accounts import router as accounts_router
 from app.admin import router as admin_router
 from app.config import settings
+from app.event_management import router as event_management_router
 from app.errors import install_error_handlers
 from app.posts import router as posts_router
 from app.media import router as media_router
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 install_error_handlers(app)
+app.include_router(event_management_router)
 app.include_router(chat_router)
 app.include_router(articles_router)
 app.include_router(comments_router)
