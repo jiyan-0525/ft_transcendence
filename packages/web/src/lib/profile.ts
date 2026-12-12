@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import { useMocks } from '@/lib/auth'
+import { uploadImage } from '@/lib/media'
 import { mapProfile } from '@/lib/mappers'
 import * as mock from '@/lib/mock/profile'
 import type { Profile, ProfileResponse } from '@/types/profile'
@@ -27,9 +28,8 @@ const realClient: ProfileClient = {
   },
 
   async uploadAvatar(file) {
-    const body = new FormData()
-    body.append('file', file)
-    return mapProfile(await api.put<ProfileResponse>('/users/me/avatar', body))
+    const image = await uploadImage(file)
+    return mapProfile(await api.put<ProfileResponse>('/users/me/avatar', { media_id: image.id }))
   },
 
   async deleteAvatar() {
