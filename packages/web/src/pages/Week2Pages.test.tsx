@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { wsClient } from '@/lib/ws'
 import MessagesPage from './MessagesPage'
 import NotificationsPage from './NotificationsPage'
 
@@ -40,6 +41,47 @@ it('shows persisted notifications and updates unread count after marking one rea
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Notifications (0 unread)' })).toBeInTheDocument())
   expect(post).toHaveBeenCalledWith('/notifications/4/read')
   expect(screen.getByText('Read')).toBeInTheDocument()
+})
+
+it('refetches notifications on notification:new and on reconnect, and unsubscribes on unmount', async () => {
+  let stage = 0
+  const rows = [
+    [],
+    [{ id: 5, actor_username: 'bob', kind: 'post_liked', resource_id: 1, read_at: null }],
+    [
+      { id: 5, actor_username: 'bob', kind: 'post_liked', resource_id: 1, read_at: null },
+      { id: 6, actor_username: 'alice', kind: 'friend_accepted', resource_id: 2, read_at: null },
+    ],
+  ]
+  vi.spyOn(api, 'get').mockImplementation(async <T,>(path: string) => path.endsWith('unread-count')
+    ? { unread_count: rows[stage]!.length } as T
+    : rows[stage] as T)
+  const handlers = new Map<string, () => void>()
+  const unsubscribes: ReturnType<typeof vi.fn>[] = []
+  const on = vi.spyOn(wsClient, 'on').mockImplementation((event, handler) => {
+    handlers.set(event, handler as () => void)
+    const off = vi.fn(() => {})
+    unsubscribes.push(off)
+    return off
+  })
+  const { unmount } = render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
+  expect(await screen.findByText('No notifications yet.')).toBeInTheDocument()
+  expect(on).toHaveBeenCalledWith('notification:new', expect.any(Function))
+  expect(on).toHaveBeenCalledWith('open', expect.any(Function))
+
+  stage = 1
+  await act(async () => { handlers.get('notification:new')?.() })
+  expect(await screen.findByText('bob liked your post')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Notifications (1 unread)' })).toBeInTheDocument()
+
+  stage = 2
+  await act(async () => { handlers.get('open')?.() })
+  expect(await screen.findByText('alice accepted your friend request')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Notifications (2 unread)' })).toBeInTheDocument()
+
+  unmount()
+  expect(unsubscribes).toHaveLength(2)
+  unsubscribes.forEach((off) => expect(off).toHaveBeenCalledTimes(1))
 })
 
 it('keeps chat history but disables sending when the API reports friendship was removed',async()=>{
