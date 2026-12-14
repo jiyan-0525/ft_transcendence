@@ -3,7 +3,7 @@
 **Project:** Community & Content Platform
 **Track:** 42 Heilbronn — Common Core, final project
 **Team size:** 5
-**Status:** Week 1 baseline implements session authentication and a text-post reference. See the [handoff](docs/handoff/week-1-backend.md) for acceptance checks.
+**Status:** Week 3. `master` includes session authentication with email verification, profiles and avatars, shared media uploads, friends, posts with comments and likes, chat REST, persistent notifications, the WebSocket endpoint, blog articles and the marketplace backend. Communities, events and marketplace frontend routes are still placeholders. See the [Week 3 handoff for D/E](docs/handoff/week3-handoff-de.md).
 **Target:** 18 module points (6 Major + 6 Minor); 14 required
 
 ---
@@ -442,10 +442,14 @@ project and their own contribution.*
    simplifies Feed, comments and permissions or should be split per domain.
 4. **Deletion policy** — hard delete versus soft delete for posts, articles and
    listings; affects retention statements in the Privacy Policy.
-5. **Upload limits** — per-file size, allowed extensions and per-user quota.
+5. **Upload limits** — *decided (PR #32):* JPEG, PNG and WebP only; 5 MiB per
+   file; 200 files or 100 MiB per user; 10 upload attempts per 60 seconds.
+   Defaults live in `packages/server/app/config.py`; see the
+   [media storage handoff](docs/handoff/media-storage-hardening.md).
 6. **Notification defaults** — which events are on by default, and whether users
    can mute a community or a conversation.
 7. **Moderation scope** — report, hide and ban are not claimed modules; decide
    whether moderators get a minimal hide/remove capability in Week 5.
 8. **D/E task packs** — exact first tickets for Communities and Marketplace, ready
-   by the end of Week 3.
+   by the end of Week 3. *In progress:* draft in
+   [Week 3 handoff for D/E](docs/handoff/week3-handoff-de.md).

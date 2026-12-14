@@ -57,6 +57,16 @@ describe('WebSocketClient', () => {
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 
+  it('derives an absolute same-origin URL by default', () => {
+    const client = new WebSocketClient()
+    client.connect()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(FakeWebSocket.instances[0]!.url).toBe(
+      `ws://${window.location.host}/ws`,
+    )
+    client.disconnect()
+  })
+
   it('connects on connect()', () => {
     const client = new WebSocketClient('ws://example.test/ws')
     client.connect()

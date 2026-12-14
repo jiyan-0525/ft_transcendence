@@ -16,7 +16,7 @@ from sqlalchemy import select, func, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Article, MediaFile, MediaUploadWindow, User, Post, ListingMedia
+from app.models import Article, MediaFile, MediaUploadWindow, User, Post, ListingMedia, Event
 
 logger = logging.getLogger(__name__)
 MANAGED_KEY = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
@@ -61,7 +61,9 @@ def referenced(db: Session, media_id: int) -> bool:
     return (db.scalar(select(User.id).where(User.avatar_media_id == media_id).limit(1)) is not None
             or db.scalar(select(Post.id).where(Post.media_id == media_id).limit(1)) is not None
             or db.scalar(select(Article.id).where(Article.cover_media_id == media_id).limit(1)) is not None
-            or db.scalar(select(ListingMedia.id).where(ListingMedia.media_id == media_id).limit(1)) is not None)
+            or db.scalar(select(ListingMedia.id).where(ListingMedia.media_id == media_id).limit(1)) is not None
+            or db.scalar(select(Event.id).where(Event.cover_media_id == media_id).limit(1)) is not None
+            )
 
 
 def bind_media(db: Session, media: MediaFile) -> None:

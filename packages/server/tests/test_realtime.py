@@ -217,3 +217,15 @@ def test_failed_push_keeps_the_request_successful(friends, monkeypatch):
     ben.delete(f'/api/friends/{anna_id}', headers=ORIGIN)
     assert ben.post('/api/friends/requests', json={'user_id': anna_id}, headers=ORIGIN).status_code == 201
     assert anna.get('/api/notifications').json()[0]['kind'] == 'friend_requested'
+
+def test_typing_out_of_range_conversation_id_keeps_socket_alive(friends):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    with anna.websocket_connect('ws://localhost:8000/ws', headers=ORIGIN) as anna_ws:
+        anna_ws.receive_json()
+        # 2**31 is past the SERIAL (int4) id range, 2**63 past int8: both must
+        # be rejected before any database query instead of breaking the socket.
+        for huge in (2**31, 2**63):
+            anna_ws.send_json({'type': 'typing:start', 'payload': {'conversationId': huge}})
+            assert anna_ws.receive_json()['payload']['code'] == 'INVALID_PAYLOAD'
+        anna_ws.send_json({'type': 'ping'})
+        assert anna_ws.receive_json() == {'type': 'pong'}

@@ -164,7 +164,9 @@ def typing_peer(user_id: int, conversation_id: int) -> int | None:
 async def handle_typing(connection: Connection, frame: dict) -> None:
     payload = frame.get('payload')
     conversation_id = payload.get('conversationId') if isinstance(payload, dict) else None
-    if type(conversation_id) is not int:
+    # Reject before querying: ids are SERIAL (int4), and an out-of-range int
+    # raises a database DataError that would tear down the socket instead.
+    if type(conversation_id) is not int or not 1 <= conversation_id <= 2_147_483_647:
         connection.enqueue({'type': 'ws:error', 'payload': {'code': 'INVALID_PAYLOAD', 'message': 'conversationId must be a number.'}})
         return
     other_id = await run_in_threadpool(typing_peer, connection.user_id, conversation_id)
