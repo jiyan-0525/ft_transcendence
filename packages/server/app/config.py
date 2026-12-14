@@ -29,10 +29,17 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_starttls: bool = False
+    # When set, mail is sent through the Brevo HTTP API instead of SMTP.
+    # Render free services block outbound SMTP ports, but HTTPS (443) works.
+    brevo_api_key: SecretStr | None = None
+    brevo_api_url: str = 'https://api.brevo.com/v3/smtp/email'
     ws_session_check_seconds: float = Field(default=5, gt=0)
     ws_idle_seconds: float = Field(default=90, gt=0)
     ws_max_message_bytes: int = Field(default=16384, gt=0)
     media_root: Path = ROOT_DIR / "data" / "uploads"
+    # Built frontend directory served by the API in the combined deployment
+    # image (deploy/render.Dockerfile). Unset for API-only local development.
+    frontend_dist: Path | None = None
     media_max_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     media_max_pixels: int = Field(default=20_000_000, gt=0)
     media_user_max_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
