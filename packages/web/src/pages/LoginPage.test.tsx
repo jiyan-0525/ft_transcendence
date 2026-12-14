@@ -12,9 +12,9 @@ const account = {
   password: 'Example1!',
 }
 
-function renderLogin() {
+function renderLogin(initialPath = '/login') {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialPath]}>
       <LoginPage />
     </MemoryRouter>,
   )
@@ -82,13 +82,31 @@ describe('LoginPage', () => {
     expect(useAuthStore.getState().status).toBe('guest')
   })
 
-  it('explains that OAuth is not connected yet', async () => {
+  it('explains GitHub sign-in is unavailable in mock mode', async () => {
     renderLogin()
 
     await userEvent.click(
       screen.getByRole('button', { name: /continue with github/i }),
     )
 
-    expect(screen.getByText(/github sign-in lands/i)).toBeInTheDocument()
+    expect(screen.getByText(/needs the real API/i)).toBeInTheDocument()
+  })
+
+  it('shows linking guidance when the GitHub email belongs to a password account', () => {
+    renderLogin('/login?oauth_error=email_taken_link_required')
+
+    expect(screen.getByText(/link GitHub from Settings/i)).toBeInTheDocument()
+  })
+
+  it('shows a cancelled message when the user cancels on GitHub', () => {
+    renderLogin('/login?oauth_error=cancelled')
+
+    expect(screen.getByText(/GitHub sign-in was cancelled/i)).toBeInTheDocument()
+  })
+
+  it('falls back to a generic message for an unknown OAuth error', () => {
+    renderLogin('/login?oauth_error=something_new')
+
+    expect(screen.getByText('GitHub sign-in failed. Please try again.')).toBeInTheDocument()
   })
 })

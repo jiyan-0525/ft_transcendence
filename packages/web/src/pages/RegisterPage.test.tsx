@@ -140,4 +140,14 @@ describe('RegisterPage', () => {
       await screen.findByText('This email is already registered.'),
     ).toBeInTheDocument()
   })
+
+  it('explains GitHub sign-in is unavailable in mock mode', async () => {
+    renderRegister()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /continue with github/i }),
+    )
+
+    expect(screen.getByText(/needs the real API/i)).toBeInTheDocument()
+  })
 })
