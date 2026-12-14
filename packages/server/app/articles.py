@@ -234,6 +234,8 @@ def delete_article(article_id: int, db: DbSession, user: CurrentUser) -> None:
     if user.id != article.author_id:
         require_role(user, "MODERATOR", "ADMIN")
     previous_id = article.cover_media_id
+    from app.permissions import audit_content_removal
+    audit_content_removal(db, user, article.author_id, "article", article.id)
     db.delete(article)
     release_media(db, previous_id)
     db.commit()

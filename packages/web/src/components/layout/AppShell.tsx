@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Avatar, Dropdown } from '@/components/ui'
 import type { DropdownItem } from '@/components/ui'
-import { selectIsAdmin, useAuthStore } from '@/stores/auth'
+import { selectIsStaff, useAuthStore } from '@/stores/auth'
 import { useDocumentTitle } from '@/lib/documentTitle'
 import ChatMenu from '@/components/chat/ChatMenu'
 import Brand from './Brand'
@@ -85,7 +85,7 @@ export default function AppShell() {
   const status = useAuthStore((state) => state.status)
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
-  const isAdmin = useAuthStore(selectIsAdmin)
+  const isStaff = useAuthStore(selectIsStaff)
 
   const isSignedIn = status === 'authenticated'
 
@@ -98,13 +98,13 @@ export default function AppShell() {
     : '/login'
 
   const accountLinks: NavItem[] = isSignedIn
-    ? [{ to: profilePath, label: 'Profile', desktopOnly: true }, ...memberLinks, ...(isAdmin ? [adminLink] : [])]
+    ? [{ to: profilePath, label: 'Profile', desktopOnly: true }, ...memberLinks, ...(isStaff ? [adminLink] : [])]
     : guestLinks
 
   const accountMenuItems: DropdownItem[] = [
     { label: 'Profile', onSelect: () => navigate(profilePath) },
     { label: 'Settings', onSelect: () => navigate('/settings') },
-    ...(isAdmin
+    ...(isStaff
       ? [{ label: 'Admin', onSelect: () => navigate('/admin') }]
       : []),
     { label: 'Sign out', onSelect: () => void handleSignOut(), tone: 'danger' },

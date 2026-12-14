@@ -49,22 +49,28 @@ All mutation requests are JSON. Password fields are never returned or logged.
 | POST | `/api/auth/confirm-email-change` | `token`; 204, clear cookie |
 | GET | `/api/admin/users` | Admin only; `q`, `offset`, `limit` (max 100) |
 | GET | `/api/admin/users/{id}` | Admin only; account fields including email |
-| PATCH | `/api/admin/users/{id}` | Admin password plus `role` and/or `is_active` |
+| PATCH | `/api/admin/users/{id}` | Admin password; allowed profile fields, verified email-change request, avatar reset, role/status |
+| DELETE | `/api/admin/users/{id}` | Admin password; logical deletion with retained history |
+| GET | `/api/admin/content` | ADMIN/MODERATOR content management; see completion handoff |
 | POST | `/api/admin/users/{id}/revoke-sessions` | Admin password; 204 |
 | GET | `/api/admin/audit` | Admin only; recent successful administrative actions |
 
 `UserResponse` now includes `email_verified`. Public Profile responses still exclude
 email. `ADMIN`/`MODERATOR`/`USER` are platform roles; community OWNER/MEMBER are not
-accepted by role-management endpoints. Moderator access to administration is denied.
+accepted by role-management endpoints. Moderators can enter content management,
+but user/email/role/session management and audit remain ADMIN-only.
 
-The final active verified administrator cannot be disabled or demoted. All admin
-rows are locked in a consistent order, then the actor is rechecked and the remaining
-administrators recounted. Successful mutations record actor, target and before/after
-role/status in `admin_audit`; no passwords, tokens or private messages enter this log.
+The final active verified administrator cannot be disabled, demoted or logically
+deleted. Admin changes and first-admin bootstrap share an advisory transaction
+lock before rechecking the actor and counting effective administrators. Successful
+mutations are audited; passwords, raw tokens and private messages are excluded.
 An active administrator role cannot be granted to an unverified account.
 
-There is no staff override for reading private conversations. No permanent account
-DELETE was added: retention/anonymisation remains a separate D06 decision.
+There is no staff override for reading private conversations. Logical deletion
+retains account identities, content, message history and referenced files rather
+than physically removing them. The current policy and new administration UI/API
+are defined in [administration completion](admin-completion.md). Permanent erasure,
+anonymization and retention deadlines remain separate decisions.
 
 ## Run locally
 

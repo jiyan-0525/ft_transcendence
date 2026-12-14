@@ -49,7 +49,7 @@ def list_comments(
     rows = db.execute(
         select(Comment, User.username)
         .join(User, Comment.author_id == User.id)
-        .where(Comment.post_id == post_id)
+        .where(Comment.post_id == post_id, User.is_active.is_(True))
         .order_by(Comment.created_at.asc(), Comment.id.asc())
         .limit(limit)
     )
@@ -76,5 +76,7 @@ def delete_comment(comment_id: int, db: DbSession, user: CurrentUser) -> None:
         raise HTTPException(404, "Comment not found.")
     if user.id != comment.author_id:
         require_role(user, "MODERATOR", "ADMIN")
+    from app.permissions import audit_content_removal
+    audit_content_removal(db, user, comment.author_id, "comment", comment.id)
     db.delete(comment)
     db.commit()
