@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import { uploadImage } from '@/lib/media'
 import { useAuthStore } from '@/stores/auth'
 import { Alert, Avatar, Button, Card } from '@/components/ui'
-import type { Profile } from './ProfilePage'
+import type { ProfileResponse as Profile } from '@/types/profile'
 
 export default function ProfileEditPage() {
   const { username = '' } = useParams()

@@ -153,14 +153,24 @@ Accept and reject return `404` for an unknown request, `403` when you are not th
 
 Open decision: whether a rejected requester may ask again (currently allowed).
 
-### Planned users API
+### Users API
+
+Implemented in `packages/server/app/profiles.py`. All routes require a session.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/users/:id` | Public profile, respecting visibility |
-| `PATCH` | `/api/users/me` | Update username, bio, locale |
+| `GET` | `/api/users/:username` | Public profile; exact username first, numeric ID as a legacy fallback |
+| `GET` | `/api/users/by-username/:username` | Public profile by username |
+| `GET` | `/api/users/by-public-id/:publicId` | Public profile by public user ID |
+| `GET` | `/api/users/by-id/:id` | Public profile by internal ID |
+| `PATCH` | `/api/users/me` | Update bio |
 | `PUT` | `/api/users/me/avatar` | Upload or replace the avatar |
 | `DELETE` | `/api/users/me/avatar` | Reset to the default avatar |
+
+Planned:
+
+| Method | Path | Purpose |
+|---|---|---|
 | `GET` | `/api/users/:id/content` | Published content by this user |
 
 ---
