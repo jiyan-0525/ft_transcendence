@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { wsClient } from '@/lib/ws'
 import { Button, Card } from '@/components/ui'
 
 type Notification = { id: number; actor_username: string; kind: string; resource_id: number; read_at: string | null }
@@ -19,6 +20,14 @@ export default function NotificationsPage() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Could not load notifications.') })
     return () => { active = false }
   }, [refresh])
+  // Live updates: refetch over REST on a pushed notification, and on
+  // (re)connect to recover anything missed while the socket was closed.
+  useEffect(() => {
+    const refetch = () => setRefresh((n) => n + 1)
+    const offNotification = wsClient.on('notification:new', refetch)
+    const offOpen = wsClient.on('open', refetch)
+    return () => { offNotification(); offOpen() }
+  }, [])
   async function read(id: number) {
     setBusy(true); setError('')
     try { await api.post(`/notifications/${id}/read`); setRefresh((n) => n + 1) }
