@@ -121,9 +121,11 @@
 - [x] **4.4 测试**：✅ 2026-12-14 LoginPage（mock 提示 + 撞邮箱/取消/未知码三条参数渲染）与 AccountSecurity（已绑显示、解绑确认流、409 文案、未绑显示、回调成功参数、查询失败）共 25 tests passed，typecheck/lint 干净；全量测试+build 在 §4.5/§5 收尾时统一跑。
   - `LoginPage.test.tsx`：删除已写死的 "OAuth is not connected yet" 用例，改成：mock 模式点 GitHub 显示 mock 提示；带 `?oauth_error=cancelled` 进页面显示对应 Alert。
   - Settings 新增用例（并入 `AccountSecurity.test.tsx` 或新文件）：已绑渲染 `@login`；点 Unlink 调 `api.delete('/auth/oauth/github')`；409 显示后端文案；status 拉取失败显示错误且页面不崩。
-- [ ] **4.5** 跑门：`npm run typecheck && npm run lint && npm run test && npm run build`（`packages/web` 下）。
+- [x] **4.5** 跑门：`npm run typecheck && npm run lint && npm run test && npm run build`（`packages/web` 下）。✅ 2026-12-14：build + typecheck + lint 通过；全量测试 175 passed / 3 failed——3 条失败全在 `AppShell.test.tsx`，已在干净 `origin/master` worktree 同样复现，属既有问题、与本次改动无关（待单独修）。
 
 ## 5. 手工浏览器验证（DoD 第 2/4 项，PR 描述里附结果）
+
+✅ 2026-12-14 真实浏览器已跑通（一次性临时库 + dev 后端/前端，真实 GitHub 账号）：场景 a（直接 GitHub 登录建号 `jiyan_0525` 并落 Feed、密码登录被拒、回访同账号）、场景 d 的等价触发（callback `error=access_denied` → 登录页 cancelled 红条；真实 Cancel 按钮那次因已授权被 GitHub 自动放行而未出现）均通过，过程见 PR 描述。场景 b/c（密码账号绑定与撞邮箱）未在本轮手动重跑（当时库里邮箱已被 OAuth 账号占用），由 16 条自动化测试覆盖；重置临时库按"先注册密码号"顺序即可手动补一轮。
 
 - [ ] 场景 a：从未在本系统注册的 GitHub 账号 → 登录成功落 Feed，用户名符合生成规则；登出后用同邮箱密码登录失败（401），再用 GitHub 登录回到同一账号；期间 console 无 error/warning（用生产 build 看，别看 dev 噪音）
 - [ ] 场景 b：已有密码账号 → Settings 绑定 GitHub → 登出 → GitHub 登录直接进该密码账号（friend/帖子数据都在）
@@ -132,6 +134,8 @@
 - [ ] 真实模式验证，不要用 mock（`VITE_USE_MOCKS=false` + `make dev-all`）
 
 ## 6. 文档与 PR（同一 PR 内完成，别留尾巴）
+
+✅ 2026-12-14 全部完成并推送（提交 `95cc27a`），下方逐项对应；仅剩开 PR + B review + 合并（见 §7 收尾）。
 
 - [ ] `docs/protocol.md` §4：补 status 端点、错误码枚举、绑定规则（同步 §1 的表）、解绑的 409 语义
 - [ ] `docs/data-model.md`：`oauth_accounts`、`oauth_states` 两表真实列；`users.password_login_enabled` 一行
