@@ -11,6 +11,7 @@ const exactTitles: Record<string, string> = {
   '/blog': 'Blog',
   '/events': 'Events',
   '/marketplace': 'Marketplace',
+  '/marketplace/new': 'New listing',
   '/notifications': 'Notifications',
   '/search': 'Search',
   '/settings': 'Settings',
