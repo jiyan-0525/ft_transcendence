@@ -1,7 +1,7 @@
 """add_oauth_accounts
 
 Revision ID: e3e04c35769e
-Revises: 563c6a09b43f
+Revises: d570659fcbb8
 Create Date: 2026-12-14 11:17:52.232389
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'e3e04c35769e'
-down_revision: Union[str, Sequence[str], None] = '563c6a09b43f'
+down_revision: Union[str, Sequence[str], None] = 'd570659fcbb8'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
