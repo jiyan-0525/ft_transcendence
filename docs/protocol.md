@@ -580,7 +580,7 @@ for a user and computes presence per user.
 | `chat:message` | `{ conversationId, message }` | **Implemented.** Sent to every tab of both members after the message is committed. `message` has the same snake_case shape as the REST response (§10) |
 | `typing:start` / `typing:stop` | `{ conversationId, userId }` | **Implemented.** `userId` is the member who is typing |
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
-| `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Refetch `GET /api/notifications` and the unread count for the full item |
+| `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Clients refetch `GET /api/notifications` and the unread count; the web app's Notifications page does this, a global unread badge is not wired yet. |
 | `presence:update` | `{ userId, online }` | Per-user presence |
 | `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
 | `event:changed` | `{ eventId, action }` | Optional live update |
