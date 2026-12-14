@@ -16,6 +16,7 @@ from app.database import engine, get_db
 from app.main import app
 from app.models import OAuthAccount, OAuthState, User
 from app.security import hash_password
+from tests.mailbox import token_for
 
 REDIRECT_URI = "http://localhost:8000/api/auth/oauth/github/callback"
 PW_PASSWORD = "Aa1!aaaa"
@@ -391,3 +392,35 @@ def test_status_and_unlink_require_login(auth):
     client, _ = auth
     assert client.get("/api/auth/oauth/github/status").status_code == 401
     assert client.delete("/api/auth/oauth/github").status_code == 401
+
+
+# --- password reset for OAuth-only accounts -------------------------------
+
+
+def test_password_reset_enables_password_login_for_oauth_only_user(auth, github):
+    client, db = auth
+    do_callback(client, start_state(client))  # creates the OAuth-only user
+    user = db.scalar(select(User).where(User.email == "octo@example.com"))
+    assert user.password_login_enabled is False
+
+    assert client.post(
+        "/api/auth/forgot-password", json={"email": "octo@example.com"}
+    ).status_code == 202
+    token = token_for("octo@example.com", "reset-password")
+    assert fresh_client().post(
+        "/api/auth/reset-password",
+        json={"token": token, "new_password": "Bb2!a-secure-new-password"},
+    ).status_code == 204
+
+    db.expire_all()
+    user = db.scalar(select(User).where(User.email == "octo@example.com"))
+    assert user.password_login_enabled is True
+
+    login_client = fresh_client()
+    assert login_client.post(
+        "/api/auth/login",
+        json={"email": "octo@example.com", "password": "Bb2!a-secure-new-password"},
+    ).status_code == 200
+    # With a usable password the GitHub link is no longer the only sign-in
+    # method, so the sole-method unlink refusal (409) no longer applies.
+    assert login_client.delete("/api/auth/oauth/github").status_code == 204
