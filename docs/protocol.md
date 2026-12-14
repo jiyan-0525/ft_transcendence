@@ -126,14 +126,24 @@ Status codes agreed with the frontend (details in `docs/handoff/auth-frontend.md
 
 Other `:provider` values return `404`. The flow is browser navigation only:
 `start` stores a single-use state (only its SHA-256 hash is kept, 10-minute
-expiry, in `oauth_states`) and redirects to GitHub (`read:user user:email`
-scopes). `callback` burns the state before any network call, exchanges the
-code server-side, then redirects the browser: login success → `PUBLIC_APP_URL/`
-with a fresh session cookie; link success → `/settings?oauth=linked`; every
-failure → `/login?oauth_error=<code>` (link failures → `/settings?oauth_error=<code>`).
+expiry, in `oauth_states`), plants the raw state in a short-lived httpOnly
+`oauth_state` cookie (`SameSite=Lax`, scoped to `/api/auth/oauth`), and
+redirects to GitHub (`read:user user:email` scopes). `callback` first checks
+that cookie matches the presented state — a callback from any other browser
+is rejected with `invalid_state` and does not burn the state — then burns the
+state before any network call, exchanges the code server-side, and redirects
+the browser: login success → `PUBLIC_APP_URL/` with a fresh session cookie;
+link success → `/settings?oauth=linked`; every failure → `/login?oauth_error=<code>`
+(link failures → `/settings?oauth_error=<code>` while the linking session
+below is still valid). The state cookie is cleared on every outcome that
+passed the browser check. In link mode the callback also re-verifies the
+session: it must still be the same user who started linking — after logout
+the redirect goes to `/login`, after signing in as a different account to
+`/settings`, both with `invalid_state` and no link created.
 
 Error codes: `not_configured` (client id/secret unset), `cancelled`
-(`error=access_denied`), `invalid_state` (unknown/expired/replayed state),
+(`error=access_denied`), `invalid_state` (unknown/expired/replayed state, a
+browser-cookie mismatch, or a missing/switched linking session),
 `provider_error` (GitHub exchange/lookup failed), `no_verified_email`,
 `email_taken_link_required`, `already_linked`, `account_inactive`.
 

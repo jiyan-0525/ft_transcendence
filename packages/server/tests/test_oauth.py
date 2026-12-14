@@ -123,6 +123,8 @@ def test_start_redirects_to_github_with_state(auth):
     assert row.mode == "login"
     assert row.user_id is None
     assert row.used_at is None
+    # The browser-binding cookie mirrors the raw state for this flow.
+    assert response.cookies.get("oauth_state") == state
 
 
 def test_start_not_configured_redirects_with_error(auth, monkeypatch):
@@ -238,6 +240,62 @@ def test_link_conflict_already_linked_to_other(auth, github):
     assert params["oauth_error"] == ["already_linked"]
     link = db.scalar(select(OAuthAccount).where(OAuthAccount.provider_subject == "777"))
     assert link.user_id == first.id
+
+
+# --- callback: browser binding and linking-session recheck --------------
+
+
+def test_callback_from_a_different_browser_is_rejected(auth, github):
+    client, db = auth
+    state = start_state(client)
+
+    other = fresh_client()  # no oauth_state cookie: a different browser
+    parsed, params = redirect_params(do_callback(other, state))
+    assert parsed.path == "/login"
+    assert params["oauth_error"] == ["invalid_state"]
+    assert other.get("/api/auth/me").status_code == 401
+    assert db.scalar(select(User).where(User.email == "octo@example.com")) is None
+    assert db.scalar(select(OAuthAccount).where(OAuthAccount.provider_subject == "12345")) is None
+
+    # The rejected attempt must not burn the state: the initiating browser
+    # (which holds the cookie) can still complete the same flow.
+    parsed, params = redirect_params(do_callback(client, state))
+    assert parsed.path == "/"
+    assert "oauth_error" not in params
+
+
+def test_link_callback_after_logout_is_rejected(auth, github):
+    client, db = auth
+    user = make_password_user(db, email="linklogout@example.com")
+    login_password(client, user)
+    github["user"] = {"id": "999", "login": "other", "email": None}
+    state = start_state(client, "link")
+
+    assert client.post("/api/auth/logout").status_code == 204
+    parsed, params = redirect_params(do_callback(client, state))
+    assert parsed.path == "/login"
+    assert params["oauth_error"] == ["invalid_state"]
+    assert db.scalar(select(OAuthAccount).where(OAuthAccount.provider_subject == "999")) is None
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_link_callback_after_account_switch_is_rejected(auth, github):
+    client, db = auth
+    first = make_password_user(db, email="linkfirst@example.com")
+    second = make_password_user(db, email="linksecond@example.com")
+    github["user"] = {"id": "999", "login": "other", "email": None}
+
+    login_password(client, first)
+    state = start_state(client, "link")
+    assert client.post("/api/auth/logout").status_code == 204
+    login_password(client, second)
+
+    parsed, params = redirect_params(do_callback(client, state))
+    assert parsed.path == "/settings"
+    assert params["oauth_error"] == ["invalid_state"]
+    # Linked to nobody, and the callback did not replace the current session.
+    assert db.scalar(select(OAuthAccount).where(OAuthAccount.provider_subject == "999")) is None
+    assert client.get("/api/auth/me").json()["username"] == second.username
 
 
 # --- callback: state handling --------------------------------------------

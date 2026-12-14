@@ -1,13 +1,15 @@
 """GitHub OAuth sign-in and account linking.
 
 Browser navigation errors redirect to the frontend with a stable
-``oauth_error`` code; only the session cookie carries authentication back.
+``oauth_error`` code. The session cookie carries authentication back, and a
+short-lived ``oauth_state`` cookie binds each callback to the browser that
+started the flow (the DB state row stays authoritative for mode/user).
 """
 
 import re
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from secrets import token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from urllib.parse import urlencode
 
 import httpx
@@ -27,6 +29,8 @@ router = APIRouter(prefix="/api/auth/oauth", tags=["oauth"])
 
 PROVIDER = "github"
 STATE_TTL = timedelta(minutes=10)
+STATE_COOKIE_NAME = "oauth_state"
+STATE_COOKIE_PATH = "/api/auth/oauth"
 
 
 class ProviderError(Exception):
@@ -59,12 +63,42 @@ def _authorize_url(state: str) -> str:
     return f"https://github.com/login/oauth/authorize?{urlencode(params)}"
 
 
-def _frontend_redirect(path: str, **params: str) -> RedirectResponse:
+def _set_state_cookie(response: Response, state: str) -> None:
+    # Lax (not Strict) so the cookie survives GitHub's cross-site redirect
+    # back to the callback; it only ever scopes this one flow.
+    response.set_cookie(
+        STATE_COOKIE_NAME,
+        state,
+        max_age=int(STATE_TTL.total_seconds()),
+        path=STATE_COOKIE_PATH,
+        httponly=True,
+        secure=settings.app_env == "production",
+        samesite="lax",
+    )
+
+
+def _clear_state_cookie(response: Response) -> None:
+    response.set_cookie(
+        STATE_COOKIE_NAME,
+        "",
+        max_age=0,
+        path=STATE_COOKIE_PATH,
+        httponly=True,
+        secure=settings.app_env == "production",
+        samesite="lax",
+    )
+
+
+def _frontend_redirect(
+    path: str, *, clear_state_cookie: bool = False, **params: str
+) -> RedirectResponse:
     url = f"{settings.public_app_url.rstrip('/')}{path}"
     if params:
         url = f"{url}?{urlencode(params)}"
     response = RedirectResponse(url, status_code=302)
     response.headers["Cache-Control"] = "no-store"
+    if clear_state_cookie:
+        _clear_state_cookie(response)
     return response
 
 
@@ -82,8 +116,8 @@ def _issue_state(db: Session, mode: str, user_id: int | None = None) -> str:
     return state
 
 
-def _consume_state(db: Session, state: str | None) -> OAuthState | None:
-    """Validate a state once; the caller commits so the burn persists."""
+def _lookup_state(db: Session, state: str | None) -> OAuthState | None:
+    """Return the live state row for ``state`` without burning it yet."""
     if not state:
         return None
     row = db.scalar(
@@ -93,9 +127,22 @@ def _consume_state(db: Session, state: str | None) -> OAuthState | None:
     )
     if row is None or row.used_at is not None or row.expires_at <= datetime.now(UTC):
         return None
+    return row
+
+
+def _burn_state(db: Session, row: OAuthState) -> None:
+    """Mark a state used; the caller commits so the burn persists."""
     row.used_at = datetime.now(UTC)
     db.flush()
-    return row
+
+
+def _is_linking_user(db: Session, token: str | None, row: OAuthState) -> bool:
+    if row.mode != "link" or row.user_id is None:
+        return False
+    try:
+        return get_current_user(db, token).id == row.user_id
+    except HTTPException:
+        return False
 
 
 @router.get("/{provider}/start")
@@ -129,6 +176,7 @@ def start(
     db.commit()
     response = RedirectResponse(_authorize_url(state), status_code=302)
     response.headers["Cache-Control"] = "no-store"
+    _set_state_cookie(response, state)
     return response
 
 
@@ -226,6 +274,7 @@ def _pick_verified_email(emails: list[dict]) -> str | None:
 
 def _success_login(db: Session, user: User) -> RedirectResponse:
     response = _frontend_redirect("/")
+    _clear_state_cookie(response)
     issue_session(db, response, user)
     db.commit()
     return response
@@ -262,42 +311,87 @@ def callback(
     code: str | None = Query(default=None),
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
+    token: str | None = Cookie(default=None, alias=COOKIE_NAME),
+    state_cookie: str | None = Cookie(default=None, alias=STATE_COOKIE_NAME),
 ):
     if provider != PROVIDER:
         raise HTTPException(404, "Not found.")
 
+    state_row = _lookup_state(db, state)
+    # The DB row alone would let any browser that learns a state+code pair
+    # complete the flow (login CSRF / linking under the wrong session).
+    # Require the cookie planted by /start in this same browser. A mismatch
+    # does not burn the state, so the initiating browser can still finish.
+    browser_ok = (
+        state_row is not None
+        and bool(state_cookie)
+        and bool(state)
+        and compare_digest(state_cookie.encode(), state.encode())
+    )
+
     if error:
-        _consume_state(db, state)
+        if not browser_ok:
+            return _frontend_redirect("/login", oauth_error="invalid_state")
+        assert state_row is not None
+        _burn_state(db, state_row)
         db.commit()
         code_name = "cancelled" if error == "access_denied" else "provider_error"
-        return _frontend_redirect("/login", oauth_error=code_name)
+        dest = "/settings" if _is_linking_user(db, token, state_row) else "/login"
+        return _frontend_redirect(dest, clear_state_cookie=True, oauth_error=code_name)
 
     if not _configured():
         return _frontend_redirect("/login", oauth_error="not_configured")
 
-    state_row = _consume_state(db, state)
-    if state_row is None:
+    if not browser_ok:
         return _frontend_redirect("/login", oauth_error="invalid_state")
-    db.commit()  # burn the state before any network call
+    assert state_row is not None
+    _burn_state(db, state_row)
+    db.commit()  # burn before any network call: one attempt, any outcome
+
+    # A link binds the GitHub subject to whoever holds the session *now*,
+    # not just to whoever clicked Link earlier: reject after logout, and
+    # reject when the browser has since signed in as a different account.
+    failure_path = "/login"
+    if state_row.mode == "link":
+        if state_row.user_id is None:
+            return _frontend_redirect(
+                "/login", clear_state_cookie=True, oauth_error="invalid_state"
+            )
+        try:
+            current = get_current_user(db, token)
+        except HTTPException:
+            return _frontend_redirect(
+                "/login", clear_state_cookie=True, oauth_error="invalid_state"
+            )
+        if current.id != state_row.user_id:
+            return _frontend_redirect(
+                "/settings", clear_state_cookie=True, oauth_error="invalid_state"
+            )
+        failure_path = "/settings"
 
     if not code:
-        return _frontend_redirect("/login", oauth_error="provider_error")
+        return _frontend_redirect(
+            failure_path, clear_state_cookie=True, oauth_error="provider_error"
+        )
     try:
         access_token = _exchange_code(code)
         github_user = _fetch_github_user(access_token)
         emails = _fetch_github_emails(access_token)
     except ProviderError:
-        return _frontend_redirect("/login", oauth_error="provider_error")
+        return _frontend_redirect(
+            failure_path, clear_state_cookie=True, oauth_error="provider_error"
+        )
 
     subject = github_user["id"]
     login_name = github_user["login"]
     linked = _linked_account(db, subject)
 
     if state_row.mode == "link":
-        if state_row.user_id is None:
-            return _frontend_redirect("/login", oauth_error="invalid_state")
+        assert state_row.user_id is not None  # checked against the session above
         if linked is not None and linked.user_id != state_row.user_id:
-            return _frontend_redirect("/settings", oauth_error="already_linked")
+            return _frontend_redirect(
+                "/settings", clear_state_cookie=True, oauth_error="already_linked"
+            )
         if linked is None:
             db.add(
                 OAuthAccount(
@@ -311,23 +405,33 @@ def callback(
                 db.commit()
             except IntegrityError:
                 db.rollback()
-                return _frontend_redirect("/settings", oauth_error="already_linked")
-        return _frontend_redirect("/settings", oauth="linked")
+                return _frontend_redirect(
+                    "/settings", clear_state_cookie=True, oauth_error="already_linked"
+                )
+        return _frontend_redirect("/settings", clear_state_cookie=True, oauth="linked")
 
     if linked is not None:
         user = db.get(User, linked.user_id)
         if user is None:
-            return _frontend_redirect("/login", oauth_error="provider_error")
+            return _frontend_redirect(
+                "/login", clear_state_cookie=True, oauth_error="provider_error"
+            )
         if not user.is_active:
-            return _frontend_redirect("/login", oauth_error="account_inactive")
+            return _frontend_redirect(
+                "/login", clear_state_cookie=True, oauth_error="account_inactive"
+            )
         return _success_login(db, user)
 
     email = _pick_verified_email(emails)
     if email is None:
-        return _frontend_redirect("/login", oauth_error="no_verified_email")
+        return _frontend_redirect(
+            "/login", clear_state_cookie=True, oauth_error="no_verified_email"
+        )
     # D09: a matching email alone never merges into an existing password account.
     if db.scalar(select(User.id).where(User.email == email)) is not None:
-        return _frontend_redirect("/login", oauth_error="email_taken_link_required")
+        return _frontend_redirect(
+            "/login", clear_state_cookie=True, oauth_error="email_taken_link_required"
+        )
 
     for _attempt in range(3):
         username = _unique_github_username(db, login_name, subject)
@@ -349,7 +453,7 @@ def callback(
                     provider_login=login_name,
                 )
             )
-            response = _frontend_redirect("/")
+            response = _frontend_redirect("/", clear_state_cookie=True)
             issue_session(db, response, user)
             db.commit()
             return response
@@ -360,10 +464,18 @@ def callback(
                 existing = db.get(User, linked.user_id)
                 if existing is not None and existing.is_active:
                     return _success_login(db, existing)
-                return _frontend_redirect("/login", oauth_error="account_inactive")
+                return _frontend_redirect(
+                    "/login", clear_state_cookie=True, oauth_error="account_inactive"
+                )
             if db.scalar(select(User.id).where(User.email == email)) is not None:
-                return _frontend_redirect("/login", oauth_error="email_taken_link_required")
-    return _frontend_redirect("/login", oauth_error="provider_error")
+                return _frontend_redirect(
+                    "/login",
+                    clear_state_cookie=True,
+                    oauth_error="email_taken_link_required",
+                )
+    return _frontend_redirect(
+        "/login", clear_state_cookie=True, oauth_error="provider_error"
+    )
 
 
 @router.get("/{provider}/status")
