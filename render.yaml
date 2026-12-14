@@ -44,6 +44,13 @@ services:
       # relay (587 + STARTTLS) also works.
       - key: BREVO_API_KEY
         sync: false
+      # GitHub OAuth (prod app only; the local dev app uses http://localhost:8000
+      # as its callback and its secret lives only in a developer's .env).
+      # Redirect URI defaults to PUBLIC_APP_URL + /api/auth/oauth/github/callback.
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
