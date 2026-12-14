@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from typing import Any
+import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select, event, or_
@@ -18,7 +19,7 @@ from app.models import AuthSession, User, ConversationMember, Friendship
 from app.friends import find_friendship
 
 router = APIRouter()
-
+logger = logging.getLogger(__name__)
 
 def session_user(token: str) -> int | None:
     # A fresh short-lived transaction for each check; no DB session per socket.
@@ -185,14 +186,31 @@ async def handle_typing(connection: Connection, frame: dict) -> None:
 
 @event.listens_for(Session, 'after_commit')
 def push_new_notification(db: Session) -> None:
-    for n in db.info.pop('new_notifications', []):
-        hub.publish(n.recipient_id, 'notification:new', {'id': n.id,'kind': n.kind, 'actorId': n.actor_id, 'resourceId': n.resource_id})
+    pending = db.info.get('new_notifications', {})
+    transaction = db.get_nested_transaction() or db.get_transaction()
+    notifications = pending.pop(transaction, [])
+    if transaction.nested:
+        # A savepoint committed: the outer transaction can still roll back.
+        pending.setdefault(transaction.parent, []).extend(notifications)
+        return
+    for n in notifications:
+        try:
+            hub.publish(n.recipient_id, 'notification:new', {'id': n.id, 'kind': n.kind, 'actorId': n.actor_id, 'resourceId': n.resource_id})
+        except Exception:
+            # Already saved; the client still gets it from GET /api/notifications.
+            logger.exception('Could not push notification %s', n.id)
 
 
 @event.listens_for(Session, 'after_rollback')
 def drop_new_notification(db: Session) -> None:
-    db.info.pop('new_notifications', None)
+    transaction = db.get_nested_transaction() or db.get_transaction()
+    db.info.get('new_notifications', {}).pop(transaction, None)
 
+
+@event.listens_for(Session, 'after_transaction_end')
+def forget_new_notifications(db: Session, transaction) -> None:
+    if transaction.parent is None:
+        db.info.pop('new_notifications', None)
 
 @router.websocket('/ws')
 async def websocket_endpoint(socket: WebSocket):

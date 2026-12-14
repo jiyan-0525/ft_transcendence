@@ -200,3 +200,39 @@ def test_presence_counts_tabs_per_user(friends):
             assert anna_ws.receive_json() == {'type': 'pong'}
         assert anna_ws.receive_json() == {'type': 'presence:update', 'payload': {'userId': ben_id, 'online': False}}
 
+
+
+def test_notifications_follow_the_outer_transaction(friends, monkeypatch):
+    from app.notifications import notify
+    anna, anna_id, ben, ben_id, conv_id = friends
+    sent = []
+    monkeypatch.setattr(hub, 'publish', lambda user_id, event_type, payload: sent.append(payload['kind']))
+    with SessionLocal() as db:
+        with db.begin_nested():
+            notify(db, anna_id, ben_id, 'savepoint', 1)
+        db.rollback()
+        assert sent == []
+
+        notify(db, anna_id, ben_id, 'outer', 1)
+        savepoint = db.begin_nested()
+        notify(db, anna_id, ben_id, 'rolled_back', 1)
+        savepoint.rollback()
+        db.commit()
+        assert sent == ['outer']
+
+        sent.clear()
+        with db.begin_nested():
+            notify(db, anna_id, ben_id, 'savepoint', 1)
+        assert sent == []
+        db.commit()
+        assert sent == ['savepoint']
+
+
+def test_failed_push_keeps_the_request_successful(friends, monkeypatch):
+    anna, anna_id, ben, ben_id, conv_id = friends
+    def broken(*args):
+        raise RuntimeError('socket gone')
+    monkeypatch.setattr(hub, 'publish', broken)
+    ben.delete(f'/api/friends/{anna_id}', headers=ORIGIN)
+    assert ben.post('/api/friends/requests', json={'user_id': anna_id}, headers=ORIGIN).status_code == 201
+    assert anna.get('/api/notifications').json()[0]['kind'] == 'friend_requested'
