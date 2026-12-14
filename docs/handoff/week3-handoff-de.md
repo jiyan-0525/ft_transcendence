@@ -78,7 +78,7 @@ against mock data, then switch to the real API once B's contract is merged.
 | D | Create community form | Name/description validated on the client and server error shown inline |
 | D | Community detail page | `/communities/:slug` shows description, members and posts placeholders |
 | D | Join / leave action | Button state follows membership; errors use `ApiError` |
-| D | Role badge on members | Owner/moderator/member shown with `Badge`; no client-side permission decisions |
+| D | Role badge on members | Owner/member shown with `Badge`; no client-side permission decisions |
 | E | Listing browse grid | `/marketplace` shows cards with image, price and status, using `Card` and `EmptyState` |
 | E | Listing create/edit form | Title, price, description and image upload via `uploadImage()` |
 | E | Listing detail page | `/marketplace/:id` shows status and a "Mark as sold" action for the seller |
@@ -99,11 +99,19 @@ Still open before D can finalise these: the visibility rules (D03), direct join 
 ### B1. Blog backend contract (implemented in PR #35)
 Implemented in `packages/server/app/articles.py` (`GET /api/articles`, `GET /api/articles/{slug_or_id}`, `POST /api/articles`, `PATCH /api/articles/{article_id}`, `POST /api/articles/{article_id}/publish`, `DELETE /api/articles/{article_id}`) with migration `563c6a09b43f_add_articles_table.py`. See `docs/0612_blog-architecture-guide.md`.
 
-### B2. Communities backend (for D)
-- Community CRUD endpoints
-- Membership endpoints (join/leave/list members)
-- Role/permission rules (owner/moderator/member) and enforcement
-- Community posts endpoints (if community feed is included in Week 4)
+### B2. Communities contract and implementation handoff (for D)
+B / Julie owns the API contract and reviews data, permissions and files.
+D implements the community models, migration, business endpoints, tests and UI.
+
+See [the community API contract](community-api-contract.md) for all ten lifecycle
+routes, the additional paginated community-post read, examples and acceptance
+checks. Community roles are OWNER / MEMBER only. All communities are PUBLIC:
+users search by name or community ID and join directly, without an application,
+invitation or OWNER approval. Do not add a PRIVATE visibility option.
+
+Existing communities.ts DTOs, client functions and mock data are proposals.
+Update their pagination envelopes and management operations together in D's
+implementation PR. Events remain independent; do not add membership checks to RSVP.
 
 ### B3. Marketplace backend (for E)
 - Listing CRUD endpoints
