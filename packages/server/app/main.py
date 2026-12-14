@@ -22,6 +22,7 @@ from app.friends import router as friends_router
 from app.realtime import router as realtime_router
 from app.profiles import router as profiles_router
 from app.marketplace import router as marketplace_router
+from app.oauth import router as oauth_router
 
 
 @asynccontextmanager
@@ -50,6 +51,7 @@ app.include_router(friends_router)
 app.include_router(realtime_router)
 app.include_router(profiles_router)
 app.include_router(marketplace_router)
+app.include_router(oauth_router)
 
 
 @app.get("/api/health")
