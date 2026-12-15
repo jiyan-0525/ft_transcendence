@@ -430,6 +430,23 @@ class ListingMedia(Base):
     position: Mapped[int] = mapped_column()
 
 
+class Share(Base):
+    __tablename__ = "shares"
+    __table_args__ = (
+        CheckConstraint("(article_id IS NOT NULL AND event_id IS NULL) OR (article_id IS NULL AND event_id IS NOT NULL)", name="ck_shares_one_target"),
+        UniqueConstraint("author_id", "article_id", name="uq_shares_author_article"),
+        UniqueConstraint("author_id", "event_id", name="uq_shares_author_event"),
+        Index("ix_shares_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(String(2000), server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Event(Base):
     __tablename__ = "events"
     __table_args__ = (
