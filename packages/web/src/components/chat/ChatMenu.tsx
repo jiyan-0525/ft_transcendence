@@ -5,6 +5,7 @@ import { wsClient } from '@/lib/ws'
 import type { Conversation } from '@/lib/chat'
 import { useChatStore } from '@/stores/chat'
 import { MessageView } from '@/pages/MessagesPage'
+import UnreadBadge from '@/components/notifications/UnreadBadge'
 
 /** Mounted only for the current authenticated user, keyed by their numeric ID. */
 export default function ChatMenu() {
@@ -73,7 +74,7 @@ export default function ChatMenu() {
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-6 w-6">
         <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
       </svg>
-      {unread > 0 && <span data-testid="chat-unread-dot" aria-hidden="true" className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-surface" />}
+      <UnreadBadge count={unread} testId="chat-unread-dot" />
       {error && <span className="sr-only">Unread count unavailable</span>}
     </button>
     {open && <section id="chat-panel" role="dialog" aria-label="Messages" tabIndex={-1}

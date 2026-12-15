@@ -6,8 +6,8 @@ WebSocket events must be sent only after the domain transaction commits.
 from datetime import datetime
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy import select, func
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, func, update
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Notification, User
 
@@ -32,9 +32,17 @@ class NotificationResponse(BaseModel):
 
 
 @router.get('')
-def list_notifications(db: DbSession, user: CurrentUser, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> list[NotificationResponse]:
-    rows = db.execute(select(Notification, User.username).join(User, User.id == Notification.actor_id)
-        .where(Notification.recipient_id == user.id).order_by(Notification.id.desc()).limit(limit))
+def list_notifications(
+    db: DbSession, user: CurrentUser,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: Annotated[int | None, Query(ge=1, le=2147483647)] = None,
+) -> list[NotificationResponse]:
+    stmt = select(Notification, User.username).join(User, User.id == Notification.actor_id).where(
+        Notification.recipient_id == user.id,
+    )
+    if before is not None:
+        stmt = stmt.where(Notification.id < before)
+    rows = db.execute(stmt.order_by(Notification.id.desc()).limit(limit))
     return [NotificationResponse(id=n.id, actor_username=name, kind=n.kind, resource_id=n.resource_id,
         read_at=n.read_at, created_at=n.created_at) for n, name in rows]
 
@@ -43,6 +51,31 @@ def list_notifications(db: DbSession, user: CurrentUser, limit: Annotated[int, Q
 def unread_count(db: DbSession, user: CurrentUser):
     return {'unread_count': db.scalar(select(func.count()).select_from(Notification).where(
         Notification.recipient_id == user.id, Notification.read_at.is_(None)))}
+
+
+class ReadNotifications(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    ids: list[Annotated[int, Field(strict=True, ge=1, le=2147483647)]] = Field(min_length=1, max_length=100)
+
+
+class ReadNotificationsResponse(BaseModel):
+    read_ids: list[int]
+    unread_count: int
+
+
+@router.post('/read', response_model=ReadNotificationsResponse, dependencies=[Depends(require_trusted_origin)])
+def mark_visible_notifications(body: ReadNotifications, db: DbSession, user: CurrentUser):
+    # Never clear the whole inbox: only explicit, owned notification IDs.
+    ids = list(db.scalars(select(Notification.id).where(
+        Notification.recipient_id == user.id, Notification.id.in_(set(body.ids)),
+    ).order_by(Notification.id)))
+    if ids:
+        db.execute(update(Notification).where(
+            Notification.id.in_(ids), Notification.recipient_id == user.id,
+            Notification.read_at.is_(None),
+        ).values(read_at=func.now()))
+    db.commit()
+    return ReadNotificationsResponse(read_ids=ids, unread_count=unread_count(db, user)['unread_count'])
 
 
 @router.post('/{notification_id}/read', status_code=204, dependencies=[Depends(require_trusted_origin)])
