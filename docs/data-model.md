@@ -33,6 +33,7 @@ planned table or field as implemented until its Alembic revision is merged.
 | `email` | varchar(254) | unique, not null | Normalised to lowercase by `RegisterRequest` |
 | `username` | varchar(50) | unique, not null | 3–50 chars, `^[A-Za-z0-9_]+$` at validation |
 | `password_hash` | text | not null | Argon2id hash only; never the raw password |
+| `password_login_enabled` | boolean | not null, default `true` | `false` for OAuth-only accounts, which store an unusable random hash here; password login then always fails generically |
 | `role` | varchar(16) | not null, default `USER` | `CHECK role IN ('USER', 'MODERATOR', 'ADMIN')` |
 | `is_active` | boolean | not null, default `true` | Disabled accounts cannot authenticate |
 | `created_at` | timestamptz | not null, default `now()` | |
@@ -100,7 +101,8 @@ All of these are proposals and require an Alembic migration before use.
 
 | Entity | Key fields | Notes |
 |---|---|---|
-| `oauth_accounts` | `id`, `user_id → users.id`, `provider`, `provider_subject`, `created_at` | Unique (`provider`, `provider_subject`); never link by matching email alone (D09) |
+| `oauth_accounts` | `id`, `user_id → users.id`, `provider`, `provider_subject`, `provider_login` (nullable), `created_at` | Unique (`provider`, `provider_subject`); never link by matching email alone (D09). **Implemented** (migration `e3e04c35769e`); `provider_subject` is the stable GitHub user id |
+| `oauth_states` | `id`, `state_hash` (unique), `user_id → users.id` (nullable), `mode` (`login`/`link`), `expires_at`, `used_at` (nullable), `created_at` | One-time OAuth state; only the SHA-256 hash is stored. **Implemented** (same migration) |
 | `friend_requests` | `id`, `requester_id → users.id`, `addressee_id → users.id`, `status` (`PENDING`, `ACCEPTED`, `REJECTED`), `created_at` | Unique pair per direction; no self-requests |
 | `friendships` | `id`, `user_a_id → users.id`, `user_b_id → users.id`, `created_at` | Unique unordered pair; acceptance creates the row in the same transaction |
 
@@ -246,7 +248,7 @@ later migration yet.
 | D05 | Shared `Content` versus per-domain tables | Core shape of the content model |
 | D06 | Hard versus soft delete and retention | `deleted_at` columns and cleanup jobs |
 | D07 | Direct join and ownership transfer | `community_members.role` transitions |
-| D09 | OAuth provider and linking rules | `oauth_accounts` uniqueness and linking |
+| D09 | OAuth provider and linking rules | **Decided** (ADR 0007): GitHub only for v1; identity is the provider subject, never a silent email merge; explicit linking from Settings |
 | D10 | Session lifetime, Remember me and CSRF | `sessions` expiry and rotation |
 | D11 | Upload formats, sizes and quotas | `media_files` validation and storage limits |
 | D13 | Comment editing and length limits | `comments` columns and constraints |

@@ -165,6 +165,41 @@ for SMTP settings, migration compatibility, first-admin bootstrap and test steps
 The existing WebSocket foundation remains responsible for Session/Origin checks
 and cleanup; message/presence delivery is Jinks' separate integration.
 
+### GitHub sign-in (optional)
+
+The login and register pages offer **Continue with GitHub**, and Settings can
+link/unlink GitHub. Identity comes from the GitHub subject, never from a
+silent email match: if the verified GitHub email belongs to an existing
+password account, sign in with the password first and link from Settings
+(see [ADR 0007](docs/decisions/0007-oauth-github.md) and
+[`docs/protocol.md`](docs/protocol.md) §4).
+
+Local setup (real API mode, e.g. `make dev-all`; the button explains that
+mock mode has no GitHub flow):
+
+1. On your own GitHub account, create an OAuth App (Settings → Developer
+   settings → OAuth Apps): homepage `http://localhost:5173`, authorization
+   callback URL `http://localhost:8000/api/auth/oauth/github/callback`
+   (use `localhost`, not `127.0.0.1`, so the session cookie matches the
+   frontend host).
+2. Copy the Client ID and generate a Client Secret into your local `.env`
+   (never commit it):
+
+   ```ini
+   GITHUB_CLIENT_ID=...
+   GITHUB_CLIENT_SECRET=...
+   GITHUB_REDIRECT_URI=http://localhost:8000/api/auth/oauth/github/callback
+   ```
+
+3. Restart the backend so the new settings load.
+
+Production uses a **separate** OAuth App whose callback is the deployed
+public URL plus `/api/auth/oauth/github/callback`; its client id/secret go
+only into the Render dashboard environment variables (placeholders are
+declared in `render.yaml`). If the client id/secret are unset, the button
+returns to the login page with an `oauth_error=not_configured` message and
+email/password sign-in is unaffected.
+
 ### Isolated backend tests
 
 `make test` checks the configured database connection/schema, then pytest creates

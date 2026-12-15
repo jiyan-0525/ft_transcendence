@@ -95,10 +95,10 @@ This is a liveness check. `GET /api/status` checks PostgreSQL and returns `200` 
 | `POST` | `/api/auth/login` | Email/password login; sets the session cookie |
 | `POST` | `/api/auth/logout` | Revoke the current session |
 | `GET` | `/api/auth/me` | Current user profile and role |
-| `GET` | `/api/auth/oauth/:provider/start` | Begin OAuth 2.0 authorisation |
-| `GET` | `/api/auth/oauth/:provider/callback` | Complete OAuth and create/link the account |
-| `POST` | `/api/auth/oauth/:provider/link` | Link a provider to an existing account |
-| `DELETE` | `/api/auth/oauth/:provider` | Unlink a provider |
+| `GET` | `/api/auth/oauth/:provider/start` | Begin OAuth 2.0 authorisation (`?mode=login` default; `?mode=link` requires a session) |
+| `GET` | `/api/auth/oauth/:provider/callback` | Complete OAuth and create/link the account; always redirects (see below) |
+| `GET` | `/api/auth/oauth/:provider/status` | Linked state for the signed-in user: `{provider, linked, login}` |
+| `DELETE` | `/api/auth/oauth/:provider` | Unlink a provider (`204`; `409` if it is the only sign-in method) |
 
 Passwords are hashed with Argon2id (`argon2-cffi`, `Type.ID`). Raw passwords are
 never logged, stored or returned. The registration contract already implemented in
@@ -121,6 +121,52 @@ Status codes agreed with the frontend (details in `docs/handoff/auth-frontend.md
   `401 UNAUTHENTICATED`. The login form checks only that the password is present.
 - `logout` → `204` and the cookie is cleared.
 - `me` → `200` with `UserResponse`, or `401 UNAUTHENTICATED` without a valid session.
+
+### GitHub OAuth (implemented, provider `github` only)
+
+Other `:provider` values return `404`. The flow is browser navigation only:
+`start` stores a single-use state (only its SHA-256 hash is kept, 10-minute
+expiry, in `oauth_states`), plants the raw state in a short-lived httpOnly
+`oauth_state` cookie (`SameSite=Lax`, scoped to `/api/auth/oauth`), and
+redirects to GitHub (`read:user user:email` scopes). `callback` first checks
+that cookie matches the presented state — a callback from any other browser
+is rejected with `invalid_state` and does not burn the state — then burns the
+state before any network call, exchanges the code server-side, and redirects
+the browser: login success → `PUBLIC_APP_URL/` with a fresh session cookie;
+link success → `/settings?oauth=linked`; every failure → `/login?oauth_error=<code>`
+(link failures → `/settings?oauth_error=<code>` while the linking session
+below is still valid). The state cookie is cleared on every outcome that
+passed the browser check. In link mode the callback also re-verifies the
+session: it must still be the same user who started linking — after logout
+the redirect goes to `/login`, after signing in as a different account to
+`/settings`, both with `invalid_state` and no link created.
+
+Error codes: `not_configured` (client id/secret unset), `cancelled`
+(`error=access_denied`), `invalid_state` (unknown/expired/replayed state, a
+browser-cookie mismatch, or a missing/switched linking session),
+`provider_error` (GitHub exchange/lookup failed), `no_verified_email`,
+`email_taken_link_required`, `already_linked`, `account_inactive`.
+
+Linking rules (decision D09 — never merge silently by matching email):
+
+- Identity is the provider subject (`github` user id), unique per provider in
+  `oauth_accounts`. A returning linked subject signs in directly.
+- New subject + primary verified GitHub email with no local user → create the
+  account (`email_verified=true`, random unusable password hash,
+  `password_login_enabled=false`, username sanitised from the GitHub login).
+- New subject whose verified email already belongs to a password account →
+  no account, no link, no session (`email_taken_link_required`). The user
+  signs in with the password, then links explicitly from Settings
+  (`start?mode=link`, which requires that session).
+- Subject already linked to a different user during linking → `already_linked`.
+- `DELETE` unlink requires a trusted origin and refuses (`409`) when the
+  GitHub link is the user's only sign-in method.
+
+Configuration: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
+`GITHUB_REDIRECT_URI` (defaults to `PUBLIC_APP_URL` + the callback path;
+local development must set it to the API origin, e.g.
+`http://localhost:8000/api/auth/oauth/github/callback`). See
+[`decisions/0007-oauth-github.md`](decisions/0007-oauth-github.md).
 
 ---
 
