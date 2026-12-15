@@ -21,6 +21,7 @@ type Post = {
   author_username: string
   body: string
   like_count?: number
+  comment_count?: number
   liked_by_me?: boolean
   author_avatar_url?: string | null
   media?: { id: number; url: string; content_type: string }[]
@@ -28,6 +29,7 @@ type Post = {
 
 export default function FeedPage() {
   const currentUsername = useAuthStore((state) => state.user?.username)
+  const currentRole = useAuthStore((state) => state.user?.role)
   const [busyPost, setBusyPost] = useState<number | null>(null)
   const status = useAuthStatus()
   const canPost = status === 'authenticated' && !useMocks
@@ -251,7 +253,10 @@ export default function FeedPage() {
                   </Button>
                 </div>
               )}
-              <PostComments postId={post.id} currentUsername={currentUsername} />
+              <PostComments postId={post.id} currentUsername={currentUsername} currentRole={currentRole}
+                commentCount={post.comment_count ?? 0}
+                onCountChange={(count) => setPosts((current) => current.map((item) =>
+                  item.id === post.id ? { ...item, comment_count: count } : item))} />
             </Card>
           ))}
           {(!canPost || (!loading && !loadError && posts.length === 0)) && (

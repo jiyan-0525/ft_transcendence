@@ -5,7 +5,7 @@ import { wsClient } from '@/lib/ws'
 import { Button, Card } from '@/components/ui'
 
 type Notification = { id: number; actor_username: string; kind: string; resource_id: number; read_at: string | null }
-const text: Record<string, string> = { friend_requested: 'sent you a friend request', friend_accepted: 'accepted your friend request', post_liked: 'liked your post', post_commented: 'commented on your post' }
+const text: Record<string, string> = { friend_requested: 'sent you a friend request', friend_accepted: 'accepted your friend request', post_liked: 'liked your post', post_commented: 'commented on your post', article_commented: 'commented on your article' }
 export default function NotificationsPage() {
   const [items, setItems] = useState<Notification[]>([])
   const [count, setCount] = useState(0)
@@ -39,7 +39,7 @@ export default function NotificationsPage() {
     <Button variant="secondary" disabled={busy} onClick={() => setRefresh((n) => n + 1)}>Refresh notifications</Button>
     {error && <p role="alert">{error}</p>}
     {items.map((n) => <div key={n.id} className="flex flex-wrap items-center gap-3 border-b py-3">
-      <Link to={n.kind.startsWith('friend_') ? '/friends' : '/'}>{n.actor_username} {text[n.kind] ?? n.kind}</Link>
+      <Link to={n.kind.startsWith('friend_') ? '/friends' : n.kind === 'article_commented' ? `/blog/${n.resource_id}#comments` : '/'}>{n.actor_username} {text[n.kind] ?? n.kind}</Link>
       {n.read_at ? <span>Read</span> : <Button size="sm" disabled={busy} onClick={() => void read(n.id)}>Mark read</Button>}
     </div>)}
     {!items.length && !error && <p>No notifications yet.</p>}
