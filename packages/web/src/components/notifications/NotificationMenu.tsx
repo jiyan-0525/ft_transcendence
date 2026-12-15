@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import NotificationInbox from './NotificationInbox'
 import UnreadBadge from './UnreadBadge'
 import { useUnreadNotifications } from './useUnreadNotifications'
+import { useChatStore } from '@/stores/chat'
 
 export default function NotificationMenu() {
   const [open, setOpen] = useState(false)
@@ -10,6 +11,8 @@ export default function NotificationMenu() {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const location = useLocation()
+  const chatOpen = useChatStore((state) => state.open)
+  useEffect(() => { if (chatOpen) setOpen(false) }, [chatOpen])
 
   useEffect(() => { setOpen(false) }, [location.pathname])
   useEffect(() => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { wsClient } from '@/lib/ws'
+import { useChatStore } from '@/stores/chat'
 import { Button } from '@/components/ui'
 import { NOTIFICATIONS_READ } from './useUnreadNotifications'
 
@@ -51,7 +52,7 @@ function mergeRows(current: Notification[], incoming: Notification[]) {
 /** Only observed, visible rows are acknowledged. Hidden rows remain unread. */
 function useVisibleReads(
   root: RefObject<HTMLDivElement | null>, items: Notification[], retry: number,
-  acknowledge: (result: ReadResult) => void, failed: (message: string) => void,
+  acknowledge: (result: ReadResult) => void, failed: (message: string) => void, enabled: boolean,
 ) {
   const acknowledgeRef = useRef(acknowledge)
   const failedRef = useRef(failed)
@@ -59,7 +60,7 @@ function useVisibleReads(
 
   useEffect(() => {
     const container = root.current
-    if (!container) return
+    if (!container || !enabled) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let pending = false
@@ -129,12 +130,13 @@ function useVisibleReads(
       document.removeEventListener('scroll', measure, true)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [root, items, retry])
+  }, [root, items, retry, enabled])
 }
 
 export default function NotificationInbox({
   onUnreadCountChange, onNavigate, compact = false,
 }: { onUnreadCountChange: (count: number) => void; onNavigate?: () => void; compact?: boolean }) {
+  const chatOpen = useChatStore((state) => state.open)
   const [items, setItems] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -202,7 +204,7 @@ export default function NotificationInbox({
     onUnreadCountChange(result.unread_count)
     window.dispatchEvent(new CustomEvent(NOTIFICATIONS_READ, { detail: { unreadCount: result.unread_count } }))
   }
-  useVisibleReads(root, items, retry, acknowledge, setError)
+  useVisibleReads(root, items, retry, acknowledge, setError, !chatOpen)
 
   async function loadMore() {
     if (loadingMore || before === null) return
