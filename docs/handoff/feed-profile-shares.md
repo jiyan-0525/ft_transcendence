@@ -206,3 +206,22 @@ Manual acceptance with A/B friends and unrelated C:
 - Frontend typecheck and lint passed for the new DTO/client files.
 - Existing Feed/Profile pages are intentionally not switched; the manual UI
   acceptance above is follow-up work for A, not a completed browser test claim.
+
+## 8. Integration with current master (2026-12-16)
+
+Update this branch with master, including OAuth #45, chat recovery #46 and the
+notification read-all endpoint #49. OAuth revision e3e04c35769e and shares
+revision f12a67b83c90 both descend from d570659fcbb8; their combined graph needs
+the no-op merge revision 8bc42a61d790. Keep both published parent revisions.
+The resulting branch has one Alembic head and requires no data deletion or stamp.
+
+Verified upgrade paths: empty database, OAuth-only head, shares-only head, and
+both parent heads. Each converges to 8bc42a61d790, passes alembic check, and retains
+existing users, OAuth bindings and shares where present. Feed/Profile, OAuth and
+read-all regression tests: 52 passed on this integrated branch.
+
+The social-interactions branch (#48) already has newer article-comment revisions.
+Do not point a database upgraded on that branch at this older branch and run
+upgrade head: its newer revision files are absent here. Run make test to validate
+this branch in its disposable schema. After merging this PR into #48, inspect
+alembic heads again and merge the new heads before applying migrations there.
