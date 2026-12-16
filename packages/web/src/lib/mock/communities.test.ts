@@ -139,4 +139,28 @@ describe('mock communities transport', () => {
     asUser(bob)
     await expect(updateCommunity('heilbronn-climbers', { name: 'Nope' })).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 })
   })
+
+  it('does not mutate stored data when an update is rejected (validation ordering)', async () => {
+    await expect(
+      updateCommunity('heilbronn-climbers', { name: 'Valid New Name', description: 'x'.repeat(2001) }),
+    ).rejects.toMatchObject({ code: 'INVALID_PAYLOAD', status: 422 })
+    const after = await getCommunity('heilbronn-climbers')
+    expect(after.name).toBe('Heilbronn Climbers')
+  })
+
+  it('can transfer ownership to a newly joined user', async () => {
+    const eve = makeUser(5, 'eve')
+    asUser(eve)
+    await joinCommunity('heilbronn-climbers')
+    asUser(alice)
+    const after = await transferOwnership('heilbronn-climbers', eve.id)
+    expect(after.owner_id).toBe(eve.id)
+  })
+
+  it('enforces owner check before idempotent archive (no bypass after archive)', async () => {
+    asUser(alice)
+    await archiveCommunity('heilbronn-climbers')
+    asUser(bob)
+    await expect(archiveCommunity('heilbronn-climbers')).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 })
+  })
 })

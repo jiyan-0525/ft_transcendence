@@ -68,10 +68,14 @@ const member = (
 /** Users the mock backend knows about (for transfer-ownership 404 vs 409). */
 const KNOWN_USER_IDS = new Set([1, 2, 3, 4])
 
+/** Users encountered during this mock session (auth + joins). */
+let encounteredUserIds: Set<number> = new Set(KNOWN_USER_IDS)
+
 let communities: StoredCommunity[] = []
 let nextCommunityId = 1
 
 export function resetMockCommunities() {
+  encounteredUserIds = new Set(KNOWN_USER_IDS)
   communities = [
     {
       id: 1,
@@ -125,6 +129,7 @@ const apiErr = (status: number, code: ApiError['code'], message: string) =>
 function requireActor(): User {
   const user = useAuthStore.getState().user
   if (!user) throw apiErr(401, 'UNAUTHENTICATED', 'Authentication required.')
+  encounteredUserIds.add(user.id)
   return user
 }
 
@@ -245,24 +250,29 @@ export async function updateCommunity(slug: string, input: UpdateCommunityInput)
   if (input.name === undefined && input.description === undefined) {
     throw apiErr(422, 'INVALID_PAYLOAD', 'Nothing to update.')
   }
+  // Validate all supplied fields before applying any change.
+  let nextName: string | undefined
+  let nextDescription: string | undefined
   if (input.name !== undefined) {
     const name = input.name.trim()
     if (name.length < 3 || name.length > 80) throw apiErr(422, 'INVALID_PAYLOAD', 'Name must be 3–80 characters.')
-    stored.name = name
+    nextName = name
   }
   if (input.description !== undefined) {
     const description = input.description.trim()
     if (description.length > 2000) throw apiErr(422, 'INVALID_PAYLOAD', 'Description is too long.')
-    stored.description = description
+    nextDescription = description
   }
+  if (nextName !== undefined) stored.name = nextName
+  if (nextDescription !== undefined) stored.description = nextDescription
   return toCommunity(stored, actor.id)
 }
 
 export async function archiveCommunity(slug: string): Promise<void> {
   const actor = requireActor()
   const stored = findCommunity(slug, true)
-  if (stored.archived_at !== null) return // repeated archive is a no-op (204)
   requireOwner(stored, actor.id)
+  if (stored.archived_at !== null) return // repeated archive is a no-op (204) for the owner
   stored.archived_at = new Date().toISOString()
 }
 
@@ -322,7 +332,11 @@ export async function transferOwnership(slug: string, userId: number): Promise<C
   const stored = findCommunity(slug)
   requireOwner(stored, actor.id)
   if (userId === actor.id) throw apiErr(409, 'CONFLICT', 'You already own this community.')
-  if (!KNOWN_USER_IDS.has(userId) && userId !== actor.id) {
+  const isKnown =
+    KNOWN_USER_IDS.has(userId) ||
+    encounteredUserIds.has(userId) ||
+    stored.members.some((m) => m.user_id === userId)
+  if (!isKnown) {
     throw apiErr(404, 'NOT_FOUND', 'User not found.')
   }
   const target = viewerMembership(stored, userId)
