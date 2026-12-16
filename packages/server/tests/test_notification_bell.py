@@ -63,3 +63,41 @@ def test_notification_history_paginates_without_marking_anything_read(auth, acco
     assert owner.get('/api/notifications/unread-count').json()['unread_count'] == 23
     assert all(value is None for value in db.scalars(select(Notification.read_at).where(Notification.id.in_(ids))))
     assert owner.get('/api/notifications?before=2147483648').status_code == 422
+
+
+def test_visible_reads_and_read_all_coexist_without_touching_other_users(auth, account):
+    owner, db = auth
+    uid = login(owner, account)
+    with TestClient(app, base_url='https://testserver') as other:
+        other_uid = login(other, new_account())
+        mine = seed(db, uid, other_uid, 3)
+        theirs = seed(db, other_uid, uid, 1)[0]
+        visible = owner.post('/api/notifications/read', json={'ids': [mine[0]]})
+        assert visible.status_code == 200
+        assert visible.json() == {'read_ids': [mine[0]], 'unread_count': 2}
+        db.expire_all()
+        original_read_at = db.get(Notification, mine[0]).read_at
+
+        result = owner.post('/api/notifications/read-all')
+        assert result.status_code == 204
+        assert result.content == b''
+        assert owner.get('/api/notifications/unread-count').json() == {'unread_count': 0}
+        db.expire_all()
+        assert db.get(Notification, mine[0]).read_at == original_read_at
+        assert db.get(Notification, theirs).read_at is None
+
+        newest = seed(db, uid, other_uid, 1)[0]
+        repeated = owner.post('/api/notifications/read', json={'ids': [mine[0], theirs]})
+        assert repeated.json() == {'read_ids': [mine[0]], 'unread_count': 1}
+        assert db.get(Notification, newest).read_at is None
+
+
+def test_read_all_requires_auth_and_trusted_origin_after_integration(auth, account):
+    owner, db = auth
+    assert owner.post('/api/notifications/read-all').status_code == 401
+    uid = login(owner, account)
+    mine = seed(db, uid, uid, 1)[0]
+    result = owner.post('/api/notifications/read-all', headers={'Origin': 'https://evil.example'})
+    assert result.status_code == 403
+    db.expire_all()
+    assert db.get(Notification, mine).read_at is None

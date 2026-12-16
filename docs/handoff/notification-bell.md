@@ -74,3 +74,23 @@ Validation on the prepared integration baseline:
 - Full frontend: 202 passed, 6 existing AppShell/Marketplace failures, matching the
   failures reproduced on untouched master in the preceding comments increment.
 - Patch application and missing-revision database recovery checks: passed.
+
+## Integration after PR #43 and #49 (2026-12-16)
+
+PR #48 now integrates the master version of notifications.py with both APIs:
+POST /notifications/read acknowledges the supplied owned IDs and returns the
+remaining unread count; POST /notifications/read-all retains #49's explicit bulk
+operation and 204 response. The bell still calls only the visible-ID endpoint.
+Keep ConfigDict and Field imports: the visible-ID request schema needs both.
+
+Use master as the PR target now that #43 has merged. Do not merge the retired
+feed-profile-shares branch: its later 8bc42a61d790 revision was not merged into
+master and is not needed here. Master's published Feed revision now follows OAuth;
+#48's existing d123be60aba7 revision joins Feed with article comments and remains
+the sole head. No additional migration or revision rewrites are needed.
+
+When testing on macOS, invoke pytest directly in packages/server so conftest.py
+creates its disposable schema, avoiding the Makefile's reused test-database
+migration step. Two integration tests additionally cover visible-read/read-all
+coexistence, recipient isolation, timestamp preservation, and trusted-Origin
+checks.

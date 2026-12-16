@@ -86,3 +86,11 @@ def mark_read(notification_id: int, db: DbSession, user: CurrentUser):
     if item.read_at is None:
         item.read_at = func.now()
         db.commit()
+
+
+@router.post('/read-all', status_code=204, dependencies=[Depends(require_trusted_origin)])
+def mark_all_read(db: DbSession, user: CurrentUser):
+    db.execute(update(Notification).where(Notification.recipient_id == user.id, Notification.read_at.is_(None))
+    .values(read_at=func.now())
+    )
+    db.commit()
