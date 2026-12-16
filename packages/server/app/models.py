@@ -297,6 +297,14 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class NotificationMute(Base):
+    __tablename__ = 'notification_mutes'
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete= "CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
 class AccountToken(Base):
     __tablename__ = 'account_tokens'
     __table_args__ = (CheckConstraint("purpose IN ('verify', 'reset', 'email_change')", name='ck_account_tokens_purpose'),)
