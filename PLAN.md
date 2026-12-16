@@ -3,7 +3,7 @@
 **Project:** Community & Content Platform
 **Track:** 42 Heilbronn — Common Core, final project
 **Team size:** 5
-**Status:** Week 3. `master` includes session authentication with email verification, profiles and avatars, shared media uploads, friends, posts with comments and likes, chat REST, persistent notifications, the WebSocket endpoint, blog articles and the marketplace backend. Communities, events and marketplace frontend routes are still placeholders. See the [Week 3 handoff for D/E](docs/handoff/week3-handoff-de.md).
+**Status:** Week 4 in progress. `master` includes session authentication with email verification, profiles and avatars, shared media uploads, friends, posts with comments and likes, chat REST, persistent notifications, the WebSocket endpoint, blog articles and the marketplace backend. GitHub OAuth (#12) is implemented on `feat/oauth-github` (A full-stack, B review) pending merge and production deployment; an isolated-DB test run passes (158 backend tests). Communities, events and marketplace frontend routes are still placeholders. See the [Week 3 handoff for D/E](docs/handoff/week3-handoff-de.md) and the [Week 4 A plan](docs/handoff/week4-a-plan.md).
 **Target:** 18 module points (6 Major + 6 Minor); 14 required
 
 ---
@@ -211,7 +211,7 @@ Indexes cover every foreign key and every column used in a filter or sort:
 | 9 | Web | Minor — advanced search (keywords, filters, sort, pagination, visibility) | 1 | E | 4, W5 |
 | 10 | Web | Minor — file upload and management | 1 | B | 1, W3 |
 | 11 | Web | Minor — custom design system (10+ reusable components) | 1 | A | 1, W1–W3 |
-| 12 | User | Minor — OAuth 2.0 (one external provider) | 1 | B | 1, W4 |
+| 12 | User | Minor — OAuth 2.0 (one external provider) | 1 | A+B | 1, W4 |
 
 ### 6.2 Scoring boundaries
 
@@ -436,8 +436,10 @@ project and their own contribution.*
 ## 11. Open decisions
 
 1. **Kickoff date** — anchors Weeks 1–6 to real calendar dates.
-2. **OAuth provider** — 42 Intra, GitHub or Google. Choose one that can be
-   demonstrated without a private account.
+2. **OAuth provider** — *decided (2026-12-14, ADR 0007):* GitHub for v1, with
+   separate dev/prod OAuth Apps; A implements full-stack, B reviews (Week 4
+   exception: no OAuth backend had landed on any branch). Explicit linking
+   only — never merge accounts by matching email (D09).
 3. **Shared `Content` table** — confirm in Week 1 whether the shared layer
    simplifies Feed, comments and permissions or should be split per domain.
 4. **Deletion policy** — hard delete versus soft delete for posts, articles and

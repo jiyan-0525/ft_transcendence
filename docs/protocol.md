@@ -95,10 +95,10 @@ This is a liveness check. `GET /api/status` checks PostgreSQL and returns `200` 
 | `POST` | `/api/auth/login` | Email/password login; sets the session cookie |
 | `POST` | `/api/auth/logout` | Revoke the current session |
 | `GET` | `/api/auth/me` | Current user profile and role |
-| `GET` | `/api/auth/oauth/:provider/start` | Begin OAuth 2.0 authorisation |
-| `GET` | `/api/auth/oauth/:provider/callback` | Complete OAuth and create/link the account |
-| `POST` | `/api/auth/oauth/:provider/link` | Link a provider to an existing account |
-| `DELETE` | `/api/auth/oauth/:provider` | Unlink a provider |
+| `GET` | `/api/auth/oauth/:provider/start` | Begin OAuth 2.0 authorisation (`?mode=login` default; `?mode=link` requires a session) |
+| `GET` | `/api/auth/oauth/:provider/callback` | Complete OAuth and create/link the account; always redirects (see below) |
+| `GET` | `/api/auth/oauth/:provider/status` | Linked state for the signed-in user: `{provider, linked, login}` |
+| `DELETE` | `/api/auth/oauth/:provider` | Unlink a provider (`204`; `409` if it is the only sign-in method) |
 
 Passwords are hashed with Argon2id (`argon2-cffi`, `Type.ID`). Raw passwords are
 never logged, stored or returned. The registration contract already implemented in
@@ -121,6 +121,52 @@ Status codes agreed with the frontend (details in `docs/handoff/auth-frontend.md
   `401 UNAUTHENTICATED`. The login form checks only that the password is present.
 - `logout` → `204` and the cookie is cleared.
 - `me` → `200` with `UserResponse`, or `401 UNAUTHENTICATED` without a valid session.
+
+### GitHub OAuth (implemented, provider `github` only)
+
+Other `:provider` values return `404`. The flow is browser navigation only:
+`start` stores a single-use state (only its SHA-256 hash is kept, 10-minute
+expiry, in `oauth_states`), plants the raw state in a short-lived httpOnly
+`oauth_state` cookie (`SameSite=Lax`, scoped to `/api/auth/oauth`), and
+redirects to GitHub (`read:user user:email` scopes). `callback` first checks
+that cookie matches the presented state — a callback from any other browser
+is rejected with `invalid_state` and does not burn the state — then burns the
+state before any network call, exchanges the code server-side, and redirects
+the browser: login success → `PUBLIC_APP_URL/` with a fresh session cookie;
+link success → `/settings?oauth=linked`; every failure → `/login?oauth_error=<code>`
+(link failures → `/settings?oauth_error=<code>` while the linking session
+below is still valid). The state cookie is cleared on every outcome that
+passed the browser check. In link mode the callback also re-verifies the
+session: it must still be the same user who started linking — after logout
+the redirect goes to `/login`, after signing in as a different account to
+`/settings`, both with `invalid_state` and no link created.
+
+Error codes: `not_configured` (client id/secret unset), `cancelled`
+(`error=access_denied`), `invalid_state` (unknown/expired/replayed state, a
+browser-cookie mismatch, or a missing/switched linking session),
+`provider_error` (GitHub exchange/lookup failed), `no_verified_email`,
+`email_taken_link_required`, `already_linked`, `account_inactive`.
+
+Linking rules (decision D09 — never merge silently by matching email):
+
+- Identity is the provider subject (`github` user id), unique per provider in
+  `oauth_accounts`. A returning linked subject signs in directly.
+- New subject + primary verified GitHub email with no local user → create the
+  account (`email_verified=true`, random unusable password hash,
+  `password_login_enabled=false`, username sanitised from the GitHub login).
+- New subject whose verified email already belongs to a password account →
+  no account, no link, no session (`email_taken_link_required`). The user
+  signs in with the password, then links explicitly from Settings
+  (`start?mode=link`, which requires that session).
+- Subject already linked to a different user during linking → `already_linked`.
+- `DELETE` unlink requires a trusted origin and refuses (`409`) when the
+  GitHub link is the user's only sign-in method.
+
+Configuration: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
+`GITHUB_REDIRECT_URI` (defaults to `PUBLIC_APP_URL` + the callback path;
+local development must set it to the API origin, e.g.
+`http://localhost:8000/api/auth/oauth/github/callback`). See
+[`decisions/0007-oauth-github.md`](decisions/0007-oauth-github.md).
 
 ---
 
@@ -490,7 +536,7 @@ A conversation is between exactly two users. It contains `id`, `other_user_id`, 
 |---|---|---|
 | GET | `/api/conversations` | 200 with an array of my conversations. Empty array if none. |
 | POST | `/api/conversations` | Body `{ "user_id": 7 }`. 201 with the conversation. Returns the existing one if the pair already has one. |
-| GET | `/api/conversations/{id}/messages` | 200 with up to 50 messages, newest first. `?before={message_id}` returns the 50 older than that message. |
+| GET | `/api/conversations/{id}/messages` | 200 with up to 50 messages, newest first. `?before={message_id}` returns the 50 older than that message. `?after={message_id}` returns up to 50 newer ones, **oldest first**, for catching up after a reconnect. |
 | POST | `/api/conversations/{id}/messages` | Body `{ "body": "..." }`. 201 with the message. |
 | POST | `/api/conversations/{id}/read` | 204. Marks everything up to now as read. |
 
@@ -501,10 +547,10 @@ Rules:
 - Not a member, or the conversation does not exist → `404`. The response does not reveal whether the conversation exists.
 - Starting a conversation with yourself → `422`. Unknown user → `404`.
 - `body` is trimmed and must be 1–2000 characters → otherwise `422`.
-- A `before` cursor that is unknown or belongs to another conversation → `404`. An empty array means the start of the history.
+- A `before` or `after` cursor that is unknown or belongs to another conversation → `404`. Both at once → `400`. An empty array means the start of the history (`before`) or that the client is up to date (`after`).
 - `unread_count` counts messages from the other member that are newer than my last `read` call. My own messages never count.
 
-Live delivery and typing indicators come with the WebSocket (§14). Until then the client reloads to see new messages.
+New messages, typing and online status arrive over the WebSocket (§14).
 
 ---
 
@@ -579,41 +625,47 @@ for a user and computes presence per user.
 ### 14.2 Envelope
 
 ```json
-{ "type": "chat:send", "payload": { "conversationId": "c1", "body": "Hi" } }
+{ "type": "typing:start", "payload": { "conversationId": 12 } }
 ```
 
-Both fields are required. Unknown types and invalid payloads are rejected with
+`type` is required. Unknown types and invalid payloads are rejected with
 `ws:error` and never crash the hub.
 
 ### 14.3 Client → server
 
 | Type | Payload | Notes |
 |---|---|---|
-| `chat:send` | `{ conversationId, body, clientId }` | Persisted before broadcast |
-| `chat:read` | `{ conversationId, messageId }` | Advance the read cursor |
-| `typing:start` / `typing:stop` | `{ conversationId }` | Ephemeral, not persisted |
-| `presence:subscribe` | `{ userIds }` | Friends or visible profiles only |
+| `ping` | none | **Implemented.** Answered with `pong` |
+| `typing:start` / `typing:stop` | `{ conversationId }` | **Implemented.** Ephemeral, not persisted. Forwarded to the other member only if the sender is a member and still a friend |
+| `chat:send` | `{ conversationId, body, clientId }` | Not implemented. Send over REST (`POST /api/conversations/{id}/messages`, §10) |
+| `chat:read` | `{ conversationId, messageId }` | Not implemented. Use `POST /api/conversations/{id}/read` |
+| `presence:subscribe` | `{ userIds }` | Not implemented. Friends' presence is sent automatically (§14.4) |
 | `notifications:ack` | `{ notificationId }` | Mark delivered/read according to the endpoint used |
 
 ### 14.4 Server → client
 
 | Type | Payload | Notes |
 |---|---|---|
-| `chat:message` | `{ conversationId, message }` | Persisted message |
+| `chat:message` | `{ conversationId, message }` | **Implemented.** Sent to every tab of both members after the message is committed. `message` has the same snake_case shape as the REST response (§10) |
+| `typing:start` / `typing:stop` | `{ conversationId, userId }` | **Implemented.** `userId` is the member who is typing |
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
-| `notification:new` | `{ notification }` | Persisted notification |
-| `presence:update` | `{ userId, online }` | Per-user presence |
+| `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Clients refetch `GET /api/notifications` and the unread count; the web app's Notifications page does this, a global unread badge is not wired yet. |
+| `presence:update` | `{ userId, online }` | **Implemented.** Friends only. A user is online while at least one tab is connected; friends get `online: true` on the first tab and `online: false` when the last tab closes. Right after `ws:ready`, a new socket gets one `online: true` frame per friend who is already online |
 | `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
 | `event:changed` | `{ eventId, action }` | Optional live update |
-| `ws:error` | `{ code, message }` | Invalid frame or forbidden action |
+| `ws:error` | `{ code, message }` | Invalid frame or forbidden action. Codes: `INVALID_PAYLOAD` (bad JSON, missing `type`, `conversationId` not a number), `FORBIDDEN` (not a member or no longer friends), `UNSUPPORTED_EVENT` (type not implemented) |
 
 ### 14.5 Reconnect
 
 1. The client reconnects with the same session.
-2. It sends its last message cursor per conversation.
-3. The server returns rows after the cursor (or the client fetches them over REST).
-4. The client fetches the unread notification count.
-5. Presence is recomputed from active sockets.
+2. For the open conversation it calls `GET /api/conversations/{id}/messages?after={last id}`
+   and repeats with the last returned id until the array is empty.
+3. It refetches `GET /api/conversations` for the unread counts of all other conversations.
+4. It refetches the notification list and unread count.
+5. Presence starts empty; the server sends `presence:update` for every friend who is
+   online right after `ws:ready`.
+
+Nothing is replayed over the socket. Missed data always comes from REST.
 
 No message is lost because every message and notification is persisted before it
 is pushed.
@@ -625,7 +677,8 @@ is pushed.
 1. Session cookie versus bearer-only for the SPA; both may be supported.
 2. Final visibility policy for `COMMUNITY` content: `403` versus `404` for
    non-members.
-3. Whether typing indicators and read receipts are in scope for Week 2 or Week 3.
+3. Whether live read receipts (`chat:read`) are in scope. Typing indicators are
+   implemented (§14).
 4. Signed media URLs versus authenticated streaming for large files.
 5. API versioning (`/api/v1`) before the first public demo.
 
@@ -658,3 +711,10 @@ password/email changes, verification/reset links and Admin-only user/role/sessio
 management are documented in [the account handoff](handoff/account-security-admin.md).
 Existing accounts retain access through the migration. Community roles and account
 retention/anonymisation are separate work; no private-message staff override exists.
+
+## Live chat delivery (2026-12-08)
+
+`chat:message`, `notification:new`, `presence:update` and typing forwarding are implemented on the `/ws` hub (§14.3, §14.4).
+Messages are still sent over REST; the server pushes them after the commit, so
+nothing is lost if a socket is down. Clients fetch missed messages over REST after
+a reconnect. See [the chat handoff](handoff/chat-frontend.md).

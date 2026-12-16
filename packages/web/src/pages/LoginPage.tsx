@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Card, Input } from '@/components/ui'
+import GitHubButton from '@/components/auth/GitHubButton'
 import { useMocks } from '@/lib/auth'
 import { ApiError } from '@/lib/api'
 import { validateEmail } from '@/lib/validation'
@@ -16,6 +17,20 @@ type LoginErrors = Partial<Record<keyof LoginValues, string>>
 
 const emptyValues: LoginValues = { email: '', password: '' }
 
+/** OAuth callback failures arrive as ?oauth_error=<code>; keep copy in sync with app/oauth.py. */
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: 'GitHub sign-in was cancelled. You can try again when you are ready.',
+  invalid_state: 'That GitHub sign-in link was invalid or expired. Please start again from this page.',
+  provider_error: 'GitHub sign-in failed. Please try again in a moment.',
+  not_configured: 'GitHub sign-in is not available right now.',
+  no_verified_email:
+    'Your GitHub account has no verified email we can use. Add and verify an email on GitHub, then try again.',
+  email_taken_link_required:
+    'An account with this email already exists. Sign in with your password first, then link GitHub from Settings.',
+  already_linked: 'That GitHub account is already linked to another account. Sign in with that account instead.',
+  account_inactive: 'That account is not active. Sign in with email and password or contact an administrator.',
+}
+
 /**
  * LoginPage — the sign-in form for /login.
  *
@@ -28,6 +43,11 @@ export default function LoginPage() {
   const justRegistered = Boolean(
     (location.state as { registered?: boolean } | null)?.registered,
   )
+  const [searchParams] = useSearchParams()
+  const oauthError = searchParams.get('oauth_error')
+  const oauthErrorMessage = oauthError
+    ? (OAUTH_ERROR_MESSAGES[oauthError] ?? 'GitHub sign-in failed. Please try again.')
+    : null
 
   const [values, setValues] = useState<LoginValues>(emptyValues)
   const [errors, setErrors] = useState<LoginErrors>({})
@@ -102,9 +122,16 @@ export default function LoginPage() {
         </Alert>
       ) : null}
 
+      {oauthErrorMessage ? (
+        <Alert tone="danger" title="GitHub sign-in failed" className="mt-6">
+          {oauthErrorMessage}
+        </Alert>
+      ) : null}
+
       {oauthNotice ? (
-        <Alert tone="info" title="OAuth not connected" className="mt-6">
-          GitHub sign-in lands when the auth service is ready.
+        <Alert tone="info" title="GitHub unavailable in mock mode" className="mt-6">
+          GitHub sign-in needs the real API. Mock mode has no GitHub authorization
+          flow; run with VITE_USE_MOCKS=false to use it.
         </Alert>
       ) : null}
 
@@ -152,13 +179,7 @@ export default function LoginPage() {
         <span aria-hidden="true" className="h-px flex-1 bg-line" />
       </div>
 
-      <Button
-        variant="secondary"
-        fullWidth
-        onClick={() => setOauthNotice(true)}
-      >
-        Continue with GitHub
-      </Button>
+      <GitHubButton onUnavailable={() => setOauthNotice(true)} />
 
       <p className="mt-6 text-center text-sm text-ink-muted">
         New here?{' '}

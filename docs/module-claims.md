@@ -287,21 +287,47 @@ the new components are available to them but no page composes them yet.
 
 ---
 
-## 12. User — Minor: OAuth 2.0 authentication (1 pt) · Lead B · ⬜
+## 12. User — Minor: OAuth 2.0 authentication (1 pt) · Lead A+B · ✅
 
-**Claim.** One external OAuth provider alongside email/password login, with
-account linking and a safe error path.
+**Claim.** GitHub OAuth alongside email/password login, with explicit account
+linking (never a silent merge by matching email, decision D09) and a safe,
+messaged error path for every failure.
 
 **Demo script**
 
-1. Sign in with the configured provider; complete the profile.
-2. Show the linked provider on the account settings page.
-3. Sign out, sign in again with the provider; the same account is used.
-4. Link the provider to an existing email/password account.
-5. Cancel the provider consent screen; the app returns to sign-in without an
-   error state.
+1. Register a password account using the same primary verified email as your
+   GitHub account, verify it, and sign in (locally the verification mail goes
+   to Mailpit).
+2. Sign out and choose **Continue with GitHub**: the app returns to sign-in
+   with the "account already exists — link from Settings" guidance. Nothing
+   was merged.
+3. Sign in with the password, open **Settings → Linked accounts → Link
+   GitHub**, authorize, and land back on Settings linked as `@<github login>`.
+4. Sign out and choose **Continue with GitHub** again: you land in the feed
+   as the same password account.
+5. On the GitHub consent screen choose **Cancel** (or visit the callback
+   with `error=access_denied`): the app returns to sign-in with a cancelled
+   message, no broken state.
+6. Unlink from Settings, sign out, and GitHub-sign-in once more: a new
+   GitHub-only account is created (sanitised username), password login with
+   that email fails generically, and unlinking it while it is the only
+   sign-in method is refused with a 409 message in Settings.
 
-**Evidence (planned):** `packages/server/app/routers/auth.py` OAuth flow,
-`OAuthAccount` model, callback route, [`decisions/0001-stack.md`](decisions/0001-stack.md).
+**Evidence:** `packages/server/app/oauth.py` (start/callback/status/unlink,
+single-use DB states), `packages/server/app/models.py` (`OAuthAccount`,
+`OAuthState`, `User.password_login_enabled`), migration
+`packages/server/migrations/versions/e3e04c35769e_add_oauth_accounts.py`,
+`packages/server/tests/test_oauth.py` (16 tests),
+`packages/web/src/components/auth/GitHubButton.tsx`,
+`packages/web/src/pages/LoginPage.tsx` + `SettingsPage.tsx`,
+[`decisions/0007-oauth-github.md`](decisions/0007-oauth-github.md),
+[`protocol.md`](protocol.md) §4.
 
-**Current state:** planned; no OAuth route, provider configuration or model exists.
+**Current state:** implemented on branch `feat/oauth-github` (2026-12-14):
+full backend suite passes (158 tests including the 16 OAuth tests), and the
+real-GitHub browser flow was verified locally — new-account creation,
+password-login refusal for the OAuth-only account, the cancelled-consent
+message, and returning-user login. Steps 2–3 were additionally covered by
+the automated linking tests; a manual rerun on a fresh database is a
+rehearsal item. The claim takes effect once the branch merges to `master`
+and the production OAuth App env vars are set in Render (ADR 0007).
