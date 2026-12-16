@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Input } from '@/components/ui'
+import GitHubButton from '@/components/auth/GitHubButton'
 import { ApiError } from '@/lib/api'
 import {
   validateEmail,
@@ -41,6 +42,7 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<RegisterErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [oauthMockNotice, setOauthMockNotice] = useState(false)
 
   function handleChange(
     field: Exclude<keyof RegisterValues, 'accepted'>,
@@ -223,6 +225,21 @@ export default function RegisterPage() {
           Create account
         </Button>
       </form>
+
+      <div className="my-6 flex items-center gap-3 text-xs font-medium uppercase tracking-wider text-ink-muted">
+        <span aria-hidden="true" className="h-px flex-1 bg-line" />
+        or
+        <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      </div>
+
+      {oauthMockNotice ? (
+        <Alert tone="info" title="GitHub unavailable in mock mode" className="mb-4">
+          GitHub sign-in needs the real API. Mock mode has no GitHub authorization
+          flow; run with VITE_USE_MOCKS=false to use it.
+        </Alert>
+      ) : null}
+
+      <GitHubButton onUnavailable={() => setOauthMockNotice(true)} />
 
       <p className="mt-6 text-center text-sm text-ink-muted">
         Already have an account?{' '}

@@ -95,23 +95,9 @@ def register(body: RegisterRequest, db: DbSession) -> User:
 
 
 
-@router.post(
-    "/login", response_model=UserResponse, dependencies=[Depends(require_trusted_origin)]
-)
-def login(body: LoginRequest, response: Response, db: DbSession) -> User:
-    if not allow_request(db, 'login', str(body.email), cooldown=0, maximum=30, window=900):
-        raise HTTPException(429, 'Too many login attempts. Try later.', headers={'Retry-After': '900'})
-    user = db.scalar(select(User).where(User.email == body.email).with_for_update())
-    valid = verify_password(body.password.get_secret_value(), user.password_hash if user else DUMMY_PASSWORD_HASH)
-    if user is None or not valid:
-        raise HTTPException(401, "Invalid email or password.")
-    if not user.is_active:
-        raise HTTPException(401, "Invalid email or password.")
-
-    if not user.email_verified:
-        raise HTTPException(403, 'Verify your email before logging in. You can request a new verification email.')
-
-    lifetime = timedelta(days=settings.auth_remember_days) if body.remember_me else timedelta(hours=settings.auth_session_hours)
+def issue_session(db: Session, response: Response, user: User, *, remember_me: bool = False) -> None:
+    """Attach a new session row and cookie; the caller commits the transaction."""
+    lifetime = timedelta(days=settings.auth_remember_days) if remember_me else timedelta(hours=settings.auth_session_hours)
     token = token_urlsafe(32)
     db.add(
         AuthSession(
@@ -120,17 +106,38 @@ def login(body: LoginRequest, response: Response, db: DbSession) -> User:
             expires_at=datetime.now(UTC) + lifetime,
         )
     )
-    db.commit()
     response.headers["Cache-Control"] = "no-store"
     response.set_cookie(
         COOKIE_NAME,
         token,
-        max_age=int(lifetime.total_seconds()) if body.remember_me else None,
+        max_age=int(lifetime.total_seconds()) if remember_me else None,
         httponly=True,
         secure=settings.app_env == "production",
         samesite="lax",
         path="/",
     )
+
+
+
+@router.post(
+    "/login", response_model=UserResponse, dependencies=[Depends(require_trusted_origin)]
+)
+def login(body: LoginRequest, response: Response, db: DbSession) -> User:
+    if not allow_request(db, 'login', str(body.email), cooldown=0, maximum=30, window=900):
+        raise HTTPException(429, 'Too many login attempts. Try later.', headers={'Retry-After': '900'})
+    user = db.scalar(select(User).where(User.email == body.email).with_for_update())
+    has_password = user is not None and user.password_login_enabled
+    valid = verify_password(body.password.get_secret_value(), user.password_hash if has_password else DUMMY_PASSWORD_HASH)
+    if user is None or not has_password or not valid:
+        raise HTTPException(401, "Invalid email or password.")
+    if not user.is_active:
+        raise HTTPException(401, "Invalid email or password.")
+
+    if not user.email_verified:
+        raise HTTPException(403, 'Verify your email before logging in. You can request a new verification email.')
+
+    issue_session(db, response, user, remember_me=body.remember_me)
+    db.commit()
     return user
 
 

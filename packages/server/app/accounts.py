@@ -98,6 +98,9 @@ def verify_email(body: TokenInput, db: DbSession):
 def reset_password(body: ResetInput, db: DbSession):
     user, _ = consume_token(db, body.token, 'reset')
     user.password_hash = hash_password(body.new_password.get_secret_value())
+    # A completed reset proves mailbox control and sets a known password, so
+    # password login becomes usable (OAuth-only accounts start with it off).
+    user.password_login_enabled = True
     invalidate_tokens(db, user.id)
     revoke_sessions(db, user.id)
     db.commit()
