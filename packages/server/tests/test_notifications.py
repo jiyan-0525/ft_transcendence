@@ -5,8 +5,8 @@ from app.main import app
 def test_read_all_marks_only_my_notifications(friends):
     anna, anna_id, ben, ben_id, conv_id = friends
     
-    res = ben.post('/api/notifications/read-all', headers=ORIGIN)
     assert ben.get('/api/notifications/unread-count').json() == {'unread_count': 1}
+    res = ben.post('/api/notifications/read-all', headers=ORIGIN)
     assert res.status_code == 204
     assert ben.get('/api/notifications/unread-count').json() == {'unread_count': 0}
     assert anna.get('/api/notifications/unread-count').json() == {'unread_count': 1}
