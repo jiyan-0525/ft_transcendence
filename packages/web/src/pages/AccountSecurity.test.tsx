@@ -160,3 +160,52 @@ it.each([20, 21, 40])('admin pagination finds the last page with %i users', asyn
     expect(next).toBeEnabled()
   }
 })
+
+it('Settings shows the linked GitHub account and unlinks after confirmation', async () => {
+  vi.spyOn(authClient, 'oauthStatus').mockResolvedValue({ provider: 'github', linked: true, login: 'fake-gh' })
+  const unlink = vi.spyOn(authClient, 'unlinkGitHub').mockResolvedValue(undefined)
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+
+  expect(await screen.findByText(/@fake-gh/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Unlink GitHub' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+
+  expect(unlink).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('GitHub unlinked.')).toBeInTheDocument()
+  expect(screen.getByText(/GitHub not linked/)).toBeInTheDocument()
+})
+
+it('Settings shows the backend refusal when unlinking the only sign-in method', async () => {
+  vi.spyOn(authClient, 'oauthStatus').mockResolvedValue({ provider: 'github', linked: true, login: 'only-gh' })
+  vi.spyOn(authClient, 'unlinkGitHub').mockRejectedValue(new Error('Cannot unlink your only sign-in method.'))
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Unlink GitHub' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+
+  expect(await screen.findByText('Cannot unlink your only sign-in method.')).toBeInTheDocument()
+  expect(screen.getByText(/@only-gh/)).toBeInTheDocument()
+})
+
+it('Settings offers to link GitHub when not linked', async () => {
+  vi.spyOn(authClient, 'oauthStatus').mockResolvedValue({ provider: 'github', linked: false, login: null })
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+
+  expect(await screen.findByText(/GitHub not linked/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Link GitHub' })).toBeInTheDocument()
+})
+
+it('Settings confirms a successful link from the OAuth callback redirect', async () => {
+  vi.spyOn(authClient, 'oauthStatus').mockResolvedValue({ provider: 'github', linked: true, login: 'fake-gh' })
+  render(<MemoryRouter initialEntries={['/settings?oauth=linked']}><SettingsPage /></MemoryRouter>)
+
+  expect(await screen.findByText(/GitHub account linked/)).toBeInTheDocument()
+})
+
+it('Settings shows an error when the linked-account lookup fails', async () => {
+  vi.spyOn(authClient, 'oauthStatus').mockRejectedValue(new Error('Could not load linked accounts.'))
+  render(<MemoryRouter><SettingsPage /></MemoryRouter>)
+
+  expect(await screen.findByText('Could not load linked accounts.')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+})

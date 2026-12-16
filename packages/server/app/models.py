@@ -31,6 +31,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    password_login_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     public_id: Mapped[str] = mapped_column(String(19), unique=True, default=new_public_id)
     avatar_media_id: Mapped[int | None] = mapped_column(
         ForeignKey("media_files.id", name="fk_users_avatar_media_id", ondelete="SET NULL", use_alter=True), index=True
@@ -91,6 +92,39 @@ class AuthSession(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+
+
+class OAuthAccount(Base):
+    __tablename__ = "oauth_accounts"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_subject", name="uq_oauth_accounts_provider_subject"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_subject: Mapped[str] = mapped_column(String(128))
+    provider_login: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+    __table_args__ = (
+        CheckConstraint("mode IN ('login', 'link')", name="ck_oauth_states_mode"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

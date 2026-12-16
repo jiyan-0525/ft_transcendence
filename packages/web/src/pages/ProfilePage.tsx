@@ -272,7 +272,7 @@ export default function ProfilePage() {
             </div>
           ) : null}
 
-          {canEdit ? (
+          {isMe ? (
             <div className="flex flex-wrap gap-2">
               <input
                 ref={fileInput}

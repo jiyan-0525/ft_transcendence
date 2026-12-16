@@ -13,6 +13,9 @@ import FeedPage from './pages/FeedPage'
 import ProfilePage from './pages/ProfilePage'
 import ProfileEditPage from './pages/ProfileEditPage'
 import FriendsPage from './pages/FriendsPage'
+import ListingDetailPage from './pages/ListingDetailPage'
+import ListingEditorPage from './pages/ListingEditorPage'
+import MarketplacePage from './pages/MarketplacePage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PlaceholderPage from './pages/PlaceholderPage'
@@ -125,14 +128,35 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'marketplace',
-        element: planned(
-          'Marketplace',
-          'Browse listings, contact sellers and mark items as sold.',
+        element: (
+          <RequireAuth>
+            <MarketplacePage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'marketplace/new',
+        element: (
+          <RequireAuth>
+            <ListingEditorPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'marketplace/:id',
-        element: planned('Listing', 'Listing details and seller contact.'),
+        element: (
+          <RequireAuth>
+            <ListingDetailPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'marketplace/:id/edit',
+        element: (
+          <RequireAuth>
+            <ListingEditorPage />
+          </RequireAuth>
+        ),
       },
       { path: 'notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
       {
