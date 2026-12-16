@@ -183,6 +183,24 @@ def test_list_messages_before(auth, account):
 
         assert anna.get(f"/api/conversations/{conv_id}/messages?before=999999").status_code == 404
 
+def test_list_messages_after(auth, account):
+    anna, _ = auth
+    login(anna, account)
+
+    with TestClient(app, base_url="https://testserver") as ben:
+        ben_id = login(ben, new_account())
+        befriend(anna, ben, ben_id)
+        conv_id = anna.post("/api/conversations", json={"user_id": ben_id}).json()["id"]
+        first = anna.post(f"/api/conversations/{conv_id}/messages", json={"body": "first msg"}).json()
+        for msg in ["secend msg", "third msg"]:
+            anna.post(f"/api/conversations/{conv_id}/messages", json={"body": msg})
+        
+        missed = ben.get(f"/api/conversations/{conv_id}/messages?after={first['id']}").json()
+        assert [m["body"] for m in missed] == ["secend msg", "third msg"]
+        last = missed[-1]["id"]
+        assert ben.get(f"/api/conversations/{conv_id}/messages?after={last}").json() == []
+        assert ben.get(f"/api/conversations/{conv_id}/messages?after=999999").status_code == 404
+        assert ben.get(f"/api/conversations/{conv_id}/messages?after={last}&before={last}").status_code == 400
 def test_send_message_missing_member(auth, account):
     anna, db = auth
     anna_id = login(anna, account)

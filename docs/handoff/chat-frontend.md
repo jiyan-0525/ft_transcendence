@@ -19,7 +19,7 @@ The WebSocket contract is in [protocol §14](../protocol.md#14-websocket-planned
 - If the conversation is open, append the message and call `read`. If not, increase its `unread_count` in the inbox.
 - For "is typing", send `{ "type": "typing:start", "payload": { "conversationId": 12 } }` when the user starts typing and `typing:stop` when they stop or send. The other member receives `{ conversationId, userId }`. Hide the indicator after a few seconds without a new `typing:start`, because a `typing:stop` can get lost.
 - A `ws:error` with code `FORBIDDEN` means the users are no longer friends; disable the input as with a `403`.
-- After a reconnect, refetch the open conversation and the inbox over REST. Nothing is pushed for the time the socket was down.
+- After a reconnect, call `GET /api/conversations/{id}/messages?after={last id you have}` for the open conversation. It returns newer messages **oldest first**; repeat with the last id until the array is empty. Then refetch the inbox for unread counts. Nothing is pushed for the time the socket was down.
 - Online status: `presence:update` `{ userId, online }` arrives for friends only. Keep a set of online user ids, starting empty on every (re)connect; the server sends one `online: true` per friend who is already online right after `ws:ready`. Show it with `<Avatar status="online" | "offline">`. Treat everyone as offline while the socket is disconnected.
 
 ## Verify locally
