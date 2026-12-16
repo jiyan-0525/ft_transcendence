@@ -67,3 +67,16 @@ def mark_read(notification_id: int, db: DbSession, user: CurrentUser):
     if item.read_at is None:
         item.read_at = func.now()
         db.commit()
+
+
+def load_settings(db: DbSession, user_id: int) -> dict[str, bool]:
+    muted = set(db.scalars(
+        select(NotificationMute.kind).where(NotificationMute.user_id == user_id)
+    ))
+    return {kind: kind not in muted for kind in NOTIFICATION_KINDS}
+
+
+@router.get('/settings')
+def get_settings(db: DbSession, user: CurrentUser) -> dict[str, bool]:
+    return load_settings(db, user.id)
+
