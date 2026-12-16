@@ -9,19 +9,33 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select, func
 from app.auth import DbSession, get_current_user, require_trusted_origin
-from app.models import Notification, User
+from app.models import Notification, User, NotificationMute
 
 router = APIRouter(prefix='/api/notifications', tags=['notifications'])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
+NOTIFICATION_KINDS = (
+    'friend_requested',
+    'friend_accepted',
+    'post_commented',
+    'post_liked',
+    'event_updated',
+    'event_cancelled',
+    'event_removed',
+)
+
 
 def notify(db: DbSession, recipient_id: int, actor_id: int, kind: str, resource_id: int):
-    if recipient_id != actor_id:
-        notification = Notification(recipient_id=recipient_id, actor_id=actor_id, kind=kind, resource_id=resource_id)
-        db.add(notification)
-        transaction = db.get_nested_transaction() or db.get_transaction()
-        db.info.setdefault('new_notifications', {}).setdefault(transaction, []).append(notification)
-    
+    if recipient_id == actor_id:
+        return
+    if db.get(NotificationMute, (recipient_id, kind)) is not None:
+        return
+    notification = Notification(recipient_id=recipient_id, actor_id=actor_id, kind=kind, resource_id=resource_id)
+    db.add(notification)
+    transaction = db.get_nested_transaction() or db.get_transaction()
+    db.info.setdefault('new_notifications', {}).setdefault(transaction, []).append(notification)
+
+
 class NotificationResponse(BaseModel):
     id: int
     actor_username: str
