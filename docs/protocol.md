@@ -705,3 +705,19 @@ retention/anonymisation are separate work; no private-message staff override exi
 Messages are still sent over REST; the server pushes them after the commit, so
 nothing is lost if a socket is down. Clients fetch missed messages over REST after
 a reconnect. See [the chat handoff](handoff/chat-frontend.md).
+
+## Notification bell and visible reads
+
+`GET /api/notifications` also accepts `before=<positive int4 id>` for descending-ID
+history pagination; `limit` remains 1..100. Fetching notifications never marks them read.
+
+`POST /api/notifications/read` accepts `{"ids":[12,13]}` (1..100 strict positive int4
+IDs), requires the current session and trusted Origin, and acknowledges only the
+requested notifications belonging to that user. It returns
+`{"read_ids":[12,13],"unread_count":4}`. Foreign/missing IDs are ignored; repeated
+acknowledgements preserve the original read_at. No mark-all behavior is implied.
+
+The bell dropdown and Notifications page automatically acknowledge only visible
+rows in a foreground browser tab. Unloaded/offscreen notifications remain unread.
+The existing single-ID read endpoint is retained for compatibility. See
+[notification bell handoff](handoff/notification-bell.md).
