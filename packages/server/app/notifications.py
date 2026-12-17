@@ -7,7 +7,8 @@ from datetime import datetime
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
+from sqlalchemy.dialects.postgresql import insert
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Notification, User, NotificationMute
 
@@ -80,3 +81,19 @@ def load_settings(db: DbSession, user_id: int) -> dict[str, bool]:
 def get_settings(db: DbSession, user: CurrentUser) -> dict[str, bool]:
     return load_settings(db, user.id)
 
+
+
+@router.patch('/settings', dependencies=[Depends(require_trusted_origin)])
+def update_settings(changes: dict[str, bool], db: DbSession, user: CurrentUser) -> dict[str, bool]:
+    unknown = set(changes) - set(NOTIFICATION_KINDS)
+    if unknown:
+        raise HTTPException(422, 'Unknown notification kind.')
+
+    for kind, enabled in changes.items():
+        if enabled:
+            db.execute(delete(NotificationMute).where(NotificationMute.user_id == user.id, NotificationMute.kind == kind))
+        else:
+            db.execute(insert(NotificationMute).values(user_id=user.id, kind=kind).on_conflict_do_nothing())
+    db.commit()
+    return load_settings(db, user.id)
+    
