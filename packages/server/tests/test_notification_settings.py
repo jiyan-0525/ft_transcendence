@@ -22,19 +22,14 @@ def test_notification_settings_require_login():
 def test_muted_kind_is_reported_and_not_delivered(friends):
     anna, anna_id, ben, ben_id, conv_id = friends
 
-    # 1. Ben schaltet post_liked aus (direkt in der DB)
     with SessionLocal() as db:
         db.add(NotificationMute(user_id=ben_id, kind='post_liked'))
         db.commit()
 
-    # 2. GET zeigt post_liked = False bei Ben
     assert ben.get('/api/notifications/settings').json()['post_liked'] is False
 
-    # 3. Anna ist nicht betroffen
     assert anna.get('/api/notifications/settings').json()['post_liked'] is True
 
-    # 4. Anna liked Bens Post → Ben bekommt KEINE neue Notification
-    #    (Ben braucht dafür erst einen Post)
     post = ben.post('/api/posts', json={'body': 'hello'}, headers=ORIGIN).json()
     try:
         before = ben.get('/api/notifications/unread-count').json()['unread_count']
