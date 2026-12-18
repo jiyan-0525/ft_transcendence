@@ -96,4 +96,3 @@ def update_settings(changes: dict[str, bool], db: DbSession, user: CurrentUser) 
             db.execute(insert(NotificationMute).values(user_id=user.id, kind=kind).on_conflict_do_nothing())
     db.commit()
     return load_settings(db, user.id)
-    

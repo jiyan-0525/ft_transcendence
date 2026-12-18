@@ -569,6 +569,35 @@ Triggers: friend request received/accepted, comment or reaction on owned content
 added to/removed from a community, attended event modified/cancelled, and a new
 event in a followed community.
 
+### Settings
+
+A user can turn off single notification kinds. Every kind is on by default.
+While a kind is off, `notify()` creates no notification of that kind for the
+user, so no `notification:new` frame is pushed either. Notifications that
+already exist are not touched.
+
+`GET /api/notifications/settings` returns `200` with every kind and whether it is on:
+
+```json
+{ "friend_requested": true, "friend_accepted": true, "post_commented": true,
+  "post_liked": false, "event_updated": true, "event_cancelled": true,
+  "event_removed": true }
+```
+
+`PATCH /api/notifications/settings` takes only the kinds to change, for example
+`{ "post_liked": false }`, and returns `200` with the full new state in the same
+shape as `GET`. Sending a kind that is already in the requested state is not an error.
+
+| Status | When |
+|---|---|
+| `401 UNAUTHENTICATED` | No session |
+| `403 FORBIDDEN` | Untrusted `Origin` (`PATCH` only) |
+| `422 INVALID_PAYLOAD` | Unknown kind or a value that is not a boolean. Nothing is changed, not even the valid kinds in the same request |
+
+**Adding a new kind:** add it to `NOTIFICATION_KINDS` in
+`packages/server/app/notifications.py`. Until it is listed there, the kind is
+still delivered but users cannot turn it off and `GET` does not return it.
+
 ---
 
 ## 12. Search and media
