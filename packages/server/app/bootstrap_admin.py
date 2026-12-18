@@ -17,7 +17,7 @@ def main():
         if db.scalar(select(User.id).where(User.role == 'ADMIN', User.is_active.is_(True)).limit(1)):
             parser.error('An active administrator already exists. Use Administration to assign roles.')
         user = db.scalar(select(User).where(User.email == args.email.strip().lower()).with_for_update())
-        if not user or not user.is_active or not user.email_verified:
+        if not user or not user.is_active or user.deleted_at is not None or not user.email_verified:
             parser.error('Use an existing active account with a verified email.')
         before = user.role
         user.role = 'ADMIN'

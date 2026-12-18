@@ -78,3 +78,15 @@ def consume_token(db: Session, token: str, purpose: str) -> tuple[User, AccountT
         raise HTTPException(400, 'This link is invalid or expired. Request a new one.')
     row.used_at = datetime.now(UTC)
     return user, row
+
+
+def serialize_event_registration(db: Session, user_id: int) -> None:
+    """RSVP and account deletion share this lock before touching event rows.
+
+    If RSVP wins, deletion subsequently releases that registration. If deletion
+    wins, the fresh active-state check prevents an in-flight RSVP creating one.
+    """
+    from sqlalchemy import text
+    db.execute(text('SELECT pg_advisory_xact_lock(73421030, :user_id)'), {'user_id': user_id})
+    if not db.scalar(select(User.is_active).where(User.id == user_id)):
+        raise HTTPException(401, 'Authentication required.')

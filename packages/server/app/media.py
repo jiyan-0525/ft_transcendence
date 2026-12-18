@@ -116,7 +116,7 @@ def upload_image(file: UploadFile, db: DbSession, user: CurrentUser) -> MediaRes
 def read_image(media_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     row = db.get(MediaFile, media_id)
     # Profile avatars and marketplace listing images are visible to logged-in users; post images follow the feed.
-    shared_avatar = db.scalar(select(User.id).where(User.avatar_media_id == media_id).limit(1))
+    shared_avatar = db.scalar(select(User.id).where(User.avatar_media_id == media_id, User.is_active.is_(True)).limit(1))
     shared_post = db.scalar(select(Post.id).where(Post.media_id == media_id, post_read_condition(user.id)).limit(1))
     shared_article = db.scalar(
         select(Article.id)

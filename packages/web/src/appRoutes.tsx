@@ -20,7 +20,7 @@ import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PlaceholderPage from './pages/PlaceholderPage'
 import RegisterPage from './pages/RegisterPage'
-import RequireAdmin from './routes/RequireAdmin'
+import RequireStaff from './routes/RequireStaff'
 import RequireAuth from './routes/RequireAuth'
 import RequireGuest from './routes/RequireGuest'
 
@@ -189,9 +189,9 @@ export const routes: RouteObject[] = [
       {
         path: 'admin',
         element: (
-          <RequireAdmin>
+          <RequireStaff>
             <AdminPage />
-          </RequireAdmin>
+          </RequireStaff>
         ),
       },
 

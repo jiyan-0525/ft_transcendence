@@ -91,3 +91,6 @@ export function useAuthStatus(): AuthStatus {
 
   return status
 }
+
+export const selectIsStaff = (state: AuthState) =>
+  state.user?.role === 'ADMIN' || state.user?.role === 'MODERATOR'

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Article, Comment, Post, User
-from app.permissions import require_role
+from app.permissions import audit_content_removal, require_role
 from app.posts import find_readable_post
 from app.notifications import notify
 
@@ -126,5 +126,6 @@ def delete_comment(comment_id: ResourceId, db: DbSession, user: CurrentUser) -> 
             find_published_article(db, comment.article_id)
         else:
             find_readable_post(db, comment.post_id, user.id)
+    audit_content_removal(db, user, comment.author_id, "comment", comment.id)
     db.delete(comment)
     db.commit()

@@ -19,7 +19,7 @@ from app.events import (
     lock_event, require_open_event,
 )
 from app.media_lifecycle import release_media, storage_lock
-from app.models import Event, EventParticipant, User
+from app.models import AdminAudit, Event, EventParticipant, User
 from app.notifications import notify
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -35,7 +35,7 @@ def require_organizer(event: Event, user: User) -> None:
 
 
 def managed_response(db: DbSession, event: Event, user: User) -> EventRead:
-    return event_responses(db, [(event, user)], user)[0]
+    return event_responses(db, [(event, db.get(User, event.organizer_id))], user)[0]
 
 
 def notify_attendees(db: DbSession, event: Event, actor: User, kind: str) -> None:
@@ -108,12 +108,22 @@ def cancel_event(
     body: EventCancel | None = None,
 ) -> EventRead:
     event = lock_event(db, event_id)
-    require_organizer(event, user)
+    staff = user.id != event.organizer_id and user.role in ('ADMIN', 'MODERATOR')
+    if not staff:
+        require_organizer(event, user)
+    elif body is None or not body.reason:
+        raise HTTPException(422, 'A moderation reason is required.')
 
     if event.status != "CANCELLED":
         require_open_event(event)
         # Capture GOING recipients before transitioning their registrations.
         notify_attendees(db, event, user, "event_cancelled")
+        if staff:
+            # The organizer is also informed even if not registered as GOING.
+            if find_registration(db, event.id, event.organizer_id) is None or find_registration(db, event.id, event.organizer_id).status != 'GOING':
+                notify(db, event.organizer_id, user.id, 'event_cancelled', event.id)
+            db.add(AdminAudit(actor_id=user.id, target_id=event.organizer_id, action='event_moderated',
+                changes={'event_id': event.id, 'reason': body.reason}))
         now = datetime.now(UTC)
         event.status = "CANCELLED"
         event.cancelled_at = now
