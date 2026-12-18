@@ -18,6 +18,7 @@ export type TimelinePostDto = {
   media: { id: number; url: string; content_type: string }[]
   like_count: number
   liked_by_me: boolean
+  comment_count: number
 }
 
 export type TargetPreviewDto = {
@@ -32,6 +33,7 @@ export type TargetPreviewDto = {
   starts_at: string | null
   ends_at: string | null
   location: string | null
+  comment_count: number | null
 }
 
 export type TimelineItemDto = {

@@ -20,7 +20,11 @@ export function useStartChat() {
     pending.current = true; setBusy(true); setError('')
     try {
       const conversation = await api.post<Conversation>('/conversations', { user_id: userId })
-      if (viewer === useAuthStore.getState().user?.id) useChatStore.getState().showConversation(conversation.id)
+      if (viewer === useAuthStore.getState().user?.id) {
+        if (viewer) useChatStore.getState().claimViewer(viewer)
+        useChatStore.getState().upsertConversation(conversation)
+        useChatStore.getState().showConversation(conversation.id)
+      }
     } catch (e) {
       if (viewer === useAuthStore.getState().user?.id) setError(e instanceof Error ? e.message : 'Could not open chat.')
     } finally { pending.current = false; setBusy(false) }

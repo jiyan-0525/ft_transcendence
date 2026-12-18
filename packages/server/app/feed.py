@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from sqlalchemy import and_, case, exists, func, literal, or_, select, tuple_, union_all
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
+from app.comment_counts import comment_counts
 from app.feed_schemas import (
     ContentFilter, ProfileFriend, ProfileFriendsPage, PublicUser, ShareCreate,
     TargetPreview, TimelineItem, TimelinePage,
@@ -88,11 +89,11 @@ def encode_cursor(row, context: str) -> str:
     return base64.urlsafe_b64encode(cursor.model_dump_json().encode()).decode().rstrip("=")
 
 
-def article_preview(article: Article, users: dict[int, User]) -> TargetPreview:
+def article_preview(article: Article, users: dict[int, User], comment_count: int = 0) -> TargetPreview:
     return TargetPreview(type="ARTICLE", id=article.id, author=public_user(users[article.author_id]),
                          title=article.title, summary=article.summary, url=f"/blog/{article.slug}",
                          cover_url=f"/api/media/{article.cover_media_id}" if article.cover_media_id else None,
-                         status="PUBLISHED")
+                         status="PUBLISHED", comment_count=comment_count)
 
 
 def event_preview(event: Event, users: dict[int, User]) -> TargetPreview:
@@ -122,6 +123,8 @@ def hydrate(db: DbSession, rows, viewer_id: int) -> list[TimelineItem]:
         PostLike.post_id.in_(posts)).group_by(PostLike.post_id)).all())
     liked = set(db.scalars(select(PostLike.post_id).where(
         PostLike.post_id.in_(posts), PostLike.user_id == viewer_id)))
+    post_comments = comment_counts(db, "post", list(posts))
+    article_comments = comment_counts(db, "article", list(articles))
     result = []
     for row in rows:
         author = users.get(row.author_id)
@@ -139,6 +142,7 @@ def hydrate(db: DbSession, rows, viewer_id: int) -> list[TimelineItem]:
             item.post = PostResponse(id=post.id, author_id=author.id, author_username=author.username,
                 author_avatar_url=author.avatar_url, body=post.body, created_at=post.created_at,
                 like_count=counts.get(post.id, 0), liked_by_me=post.id in liked,
+                comment_count=post_comments.get(post.id, 0),
                 media=[{"id": image.id, "url": f"/api/media/{image.id}", "content_type": image.content_type}] if image else [])
         else:
             share = shares.get(row.id) if row.kind == 1 else None
@@ -147,7 +151,7 @@ def hydrate(db: DbSession, rows, viewer_id: int) -> list[TimelineItem]:
             article = articles.get(share.article_id if share else row.id) if row.kind in (1, 2) else None
             event = events.get(share.event_id if share else row.id) if row.kind in (1, 3) else None
             if article is not None and article.author_id in users:
-                item.target = article_preview(article, users)
+                item.target = article_preview(article, users, article_comments.get(article.id, 0))
             elif event is not None and event.organizer_id in users:
                 item.target = event_preview(event, users)
             else:

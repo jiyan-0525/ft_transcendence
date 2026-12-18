@@ -5,6 +5,7 @@ import type { DropdownItem } from '@/components/ui'
 import { selectIsStaff, useAuthStore } from '@/stores/auth'
 import { useDocumentTitle } from '@/lib/documentTitle'
 import ChatMenu from '@/components/chat/ChatMenu'
+import NotificationMenu from '@/components/notifications/NotificationMenu'
 import Brand from './Brand'
 import Footer from './Footer'
 
@@ -28,7 +29,6 @@ const channels: NavItem[] = [
   { to: '/blog', label: 'Blog' },
   { to: '/events', label: 'Events' },
   { to: '/marketplace', label: 'Marketplace' },
-  { to: '/notifications', label: 'Notifications' },
   { to: '/search', label: 'Search' },
 ]
 
@@ -154,7 +154,10 @@ export default function AppShell() {
           <Brand />
 
           <div className="ml-auto flex items-center gap-2">
-            {isSignedIn && user && <ChatMenu key={user.id} />}
+            {isSignedIn && user && <>
+              <NotificationMenu key={`notifications-${user.id}`} />
+              <ChatMenu key={`chat-${user.id}`} />
+            </>}
             {/* Desktop account links */}
             <nav aria-label="Account" className={isSignedIn ? 'block' : 'hidden sm:block'}>
               <ul className="flex items-center gap-1">

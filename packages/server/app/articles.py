@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
+from app.comment_counts import comment_counts
 from app.media_lifecycle import bind_media, release_media, storage_lock
 from app.models import Article, MediaFile, User
 from app.permissions import require_owner, require_role
@@ -59,6 +60,7 @@ class ArticleResponse(BaseModel):
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    comment_count: int = 0
 
 
 def normalize_tags(raw_tags: list[str]) -> str:
@@ -96,9 +98,11 @@ def bind_owned_cover(db: DbSession, user: User, media_id: int | None) -> int | N
     return media.id
 
 
-def article_response(article: Article, author: User) -> ArticleResponse:
+def article_response(article: Article, author: User, db: DbSession,
+                     *, comment_count: int | None = None) -> ArticleResponse:
     return ArticleResponse(
         id=article.id,
+        comment_count=comment_count if comment_count is not None else comment_counts(db, "article", [article.id]).get(article.id, 0),
         slug=article.slug,
         author_id=article.author_id,
         author_username=author.username,
@@ -139,8 +143,10 @@ def list_articles(
         stmt = stmt.where(
             Article.published_at.is_not(None), User.is_active.is_(True)
         ).order_by(Article.published_at.desc(), Article.id.desc())
-    rows = db.execute(stmt.limit(limit))
-    return [article_response(article, author) for article, author in rows]
+    rows = db.execute(stmt.limit(limit)).all()
+    counts = comment_counts(db, "article", [article.id for article, _ in rows])
+    return [article_response(article, author, db, comment_count=counts.get(article.id, 0))
+            for article, author in rows]
 
 
 @router.get("/{slug_or_id}")
@@ -156,7 +162,7 @@ def read_article(slug_or_id: str, db: DbSession, user: CurrentUser) -> ArticleRe
     article, author = row
     if article.published_at is None and article.author_id != user.id:
         raise HTTPException(404, "Article not found.")
-    return article_response(article, author)
+    return article_response(article, author, db)
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
@@ -178,7 +184,7 @@ def create_article(
     db.add(article)
     db.commit()
     db.refresh(article)
-    return article_response(article, user)
+    return article_response(article, user, db)
 
 
 @router.patch("/{article_id}", dependencies=[Depends(require_trusted_origin)])
@@ -208,7 +214,7 @@ def update_article(
     article.updated_at = datetime.now(UTC)
     db.commit()
     db.refresh(article)
-    return article_response(article, user)
+    return article_response(article, user, db)
 
 
 @router.post("/{article_id}/publish", dependencies=[Depends(require_trusted_origin)])
@@ -222,7 +228,7 @@ def publish_article(
         article.updated_at = datetime.now(UTC)
         db.commit()
         db.refresh(article)
-    return article_response(article, user)
+    return article_response(article, user, db)
 
 
 @router.delete(

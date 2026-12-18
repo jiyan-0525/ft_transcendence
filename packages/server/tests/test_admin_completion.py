@@ -121,6 +121,20 @@ def test_moderator_content_scope_images_audit_and_event_cancel(auth, account):
         assert a.get(f'/api/media/{mid}').status_code == 404
         assert a.get(f'/api/admin/content/post/{post}/media/{mid}').status_code == 200
         assert a.get(f'/api/admin/content/post/{post}/media/{spare}').status_code == 404
+        article = b.post('/api/articles', json={
+            'title': 'Published moderation example', 'body_markdown': 'Article body', 'publish': True,
+        }).json()
+        for path in (f'/api/posts/{post}/comments', f"/api/articles/{article['id']}/comments"):
+            created = b.post(path, json={'body': 'Moderation comment'})
+            assert created.status_code == 201, created.text
+            comment_id = created.json()['id']
+            assert a.delete(f'/api/comments/{comment_id}').status_code == 204
+            assert b.get(path).json() == []
+            audit = list(db.scalars(select(AdminAudit).where(
+                AdminAudit.actor_id == aid, AdminAudit.target_id == bid,
+                AdminAudit.action == 'content_removed',
+            )))
+            assert any(row.changes == {'type': 'comment', 'resource_id': comment_id} for row in audit)
         assert a.get(f"/api/admin/content/article/{draft.get('id', 0)}/media/{mid}").status_code == 404
         assert a.patch(f'/api/events/{eid}', json={'title': 'Not organizer'}).status_code == 403
         assert a.get(f'/api/events/{eid}/participants').status_code == 403
@@ -130,7 +144,8 @@ def test_moderator_content_scope_images_audit_and_event_cancel(auth, account):
         assert cancelled.json()['organizer_id'] == bid
         assert any(n['kind'] == 'event_cancelled' for n in b.get('/api/notifications').json())
         assert a.delete(f'/api/posts/{post}').status_code == 204
-        assert db.scalar(select(AdminAudit).where(AdminAudit.action == 'content_removed', AdminAudit.target_id == bid)) is not None
+        assert any(row.changes == {'type': 'post', 'resource_id': post} for row in db.scalars(select(AdminAudit).where(
+            AdminAudit.action == 'content_removed', AdminAudit.target_id == bid)))
         assert a.get(f'/api/admin/content/post/{post}/media/{mid}').status_code == 404
 
 

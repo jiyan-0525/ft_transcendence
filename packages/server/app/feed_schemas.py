@@ -35,6 +35,7 @@ class TargetPreview(BaseModel):
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     location: str | None = None
+    comment_count: int | None = None
 
 
 class TimelineItem(BaseModel):
