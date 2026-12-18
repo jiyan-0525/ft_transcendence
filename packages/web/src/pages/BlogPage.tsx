@@ -36,6 +36,7 @@ export type Article = {
   published_at: string | null
   created_at: string
   updated_at: string
+  comment_count?: number
 }
 
 export default function BlogPage() {
@@ -434,6 +435,11 @@ export default function BlogPage() {
                   ))}
                 </div>
               )}
+              {!article.is_draft && <Link
+                to={`/blog/${encodeURIComponent(article.slug)}#comments`}
+                className="mt-3 inline-block text-sm text-ink-muted hover:underline">
+                Comments ({article.comment_count ?? 0})
+              </Link>}
             </Card>
           ))}
         </div>

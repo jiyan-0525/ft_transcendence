@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import { uploadImage } from '@/lib/media'
 import { api } from '@/lib/api'
 import { useMocks } from '@/lib/auth'
+import * as mockCommunities from '@/lib/mock/communities'
+import type { Community } from '@/types/communities'
 import { PostComments } from '@/components/feed/PostComments'
 import { useAuthStatus, useAuthStore } from '@/stores/auth'
 
@@ -21,14 +23,111 @@ type Post = {
   author_username: string
   body: string
   like_count?: number
+  comment_count?: number
   liked_by_me?: boolean
   author_avatar_url?: string | null
   media?: { id: number; url: string; content_type: string }[]
 }
 
+type SuggestedCommunity = {
+  id: string
+  name: string
+  members: string
+  iconBg: string
+  icon: ReactNode
+}
+
+type TrendingTopic = {
+  id: string
+  title: string
+  posts: string
+}
+
+const SUGGESTED_COMMUNITIES: SuggestedCommunity[] = [
+  {
+    id: 'photography-lovers',
+    name: 'Photography Lovers',
+    members: '12.4K members',
+    iconBg: 'bg-brand/10 text-brand',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z" />
+        <circle cx="12" cy="12.5" r="3" />
+      </svg>
+    ),
+  },
+  {
+    id: 'helping-hands',
+    name: 'Helping Hands',
+    members: '8.7K members',
+    iconBg: 'bg-accent/15 text-accent',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 20s-6.5-4.2-8.5-8.2A4.8 4.8 0 0 1 12 6.8a4.8 4.8 0 0 1 8.5 5c-2 4-8.5 8.2-8.5 8.2Z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'sustainable-living',
+    name: 'Sustainable Living',
+    members: '15.2K members',
+    iconBg: 'bg-mint/15 text-mint',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 20V10" />
+        <path d="M12 12c0-4.5 3.5-7 7.5-7 0 4.5-2.5 7-7.5 7Z" />
+        <path d="M12 14c0-3.5-2.8-5.5-6.5-5.5 0 3.5 2 5.5 6.5 5.5Z" />
+      </svg>
+    ),
+  },
+]
+
+const TRENDING_TOPICS: TrendingTopic[] = [
+  { id: 'community-cleanup-day', title: 'Community Clean-Up Day', posts: '2.1K posts' },
+  { id: 'sunset-photography-tips', title: 'Sunset Photography Tips', posts: '1.4K posts' },
+  { id: 'local-farmers-market', title: 'Local Farmers Market', posts: '990 posts' },
+]
+
+function SidebarLink({ to, className, children }: { to: string; className: string; children: ReactNode }) {
+  const inRouter = useInRouterContext()
+  if (inRouter) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    )
+  }
+  return (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  )
+}
+
+function ChevronRightIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m7.5 5 5 5-5 5" />
+    </svg>
+  )
+}
+
+function TrendIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m3 17 6-6 4 4 8-8" />
+      <path d="M15 7h6v6" />
+    </svg>
+  )
+}
+
 export default function FeedPage() {
   const currentUsername = useAuthStore((state) => state.user?.username)
+  const currentRole = useAuthStore((state) => state.user?.role)
   const [busyPost, setBusyPost] = useState<number | null>(null)
+  const [joinedCommunities, setJoinedCommunities] = useState<Record<string, boolean>>({})
+  const [suggestedCommunities, setSuggestedCommunities] = useState<Community[] | null>(null)
+  const [busyCommunity, setBusyCommunity] = useState<string | null>(null)
   const status = useAuthStatus()
   const canPost = status === 'authenticated' && !useMocks
   const [posts, setPosts] = useState<Post[]>([])
@@ -66,6 +165,40 @@ export default function FeedPage() {
       controller.abort()
     }
   }, [canPost])
+
+  useEffect(() => {
+    if (!useMocks || status !== 'authenticated') {
+      setSuggestedCommunities(null)
+      return
+    }
+    let active = true
+    void mockCommunities.listCommunities({ limit: 3 })
+      .then((page) => {
+        if (active) setSuggestedCommunities(page.items)
+      })
+      .catch(() => {
+        if (active) setSuggestedCommunities(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [status])
+
+  async function toggleSuggestedCommunity(community: Community) {
+    if (busyCommunity !== null || community.viewer_role === 'OWNER') return
+    setBusyCommunity(community.slug)
+    try {
+      if (community.viewer_role === 'MEMBER') {
+        await mockCommunities.leaveCommunity(community.slug)
+      } else {
+        await mockCommunities.joinCommunity(community.slug)
+      }
+      const refreshed = await mockCommunities.listCommunities({ limit: 3 })
+      setSuggestedCommunities(refreshed.items)
+    } finally {
+      setBusyCommunity(null)
+    }
+  }
 
   useEffect(() => {
     if (!file) { setPreview(null); return }
@@ -251,7 +384,10 @@ export default function FeedPage() {
                   </Button>
                 </div>
               )}
-              <PostComments postId={post.id} currentUsername={currentUsername} />
+              <PostComments postId={post.id} currentUsername={currentUsername} currentRole={currentRole}
+                commentCount={post.comment_count ?? 0}
+                onCountChange={(count) => setPosts((current) => current.map((item) =>
+                  item.id === post.id ? { ...item, comment_count: count } : item))} />
             </Card>
           ))}
           {(!canPost || (!loading && !loadError && posts.length === 0)) && (
@@ -267,24 +403,139 @@ export default function FeedPage() {
         <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
           <Card>
             <CardHeader>
-              <CardTitle>Suggested for you</CardTitle>
+              <CardTitle>Suggested for You</CardTitle>
             </CardHeader>
-            <CardContent className="pt-2">
-              <p className="text-sm text-ink-muted">
-                Community suggestions appear here once the communities API
-                lands.
-              </p>
+            <CardContent className="pt-4">
+              <ul className="space-y-3.5">
+                {suggestedCommunities !== null && suggestedCommunities.length > 0
+                  ? suggestedCommunities.map((community, index) => {
+                      const style = SUGGESTED_COMMUNITIES[index % SUGGESTED_COMMUNITIES.length]
+                      const iconBg = style?.iconBg ?? 'bg-brand/10 text-brand'
+                      const icon = style?.icon ?? null
+                      const isOwner = community.viewer_role === 'OWNER'
+                      const isJoined = community.viewer_role === 'MEMBER' || isOwner
+                      const memberLabel = `${community.member_count} ${community.member_count === 1 ? 'member' : 'members'}`
+                      return (
+                        <li key={community.id} className="flex items-center justify-between gap-3">
+                          <SidebarLink
+                            to={`/communities/${encodeURIComponent(community.slug)}`}
+                            className="group flex min-w-0 flex-1 items-center gap-3 rounded-md transition-colors hover:bg-surface-muted/70"
+                          >
+                            <span
+                              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${iconBg}`}
+                            >
+                              {icon}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-ink group-hover:text-brand-strong">
+                                {community.name}
+                              </p>
+                              <p className="text-xs text-ink-muted">{memberLabel}</p>
+                            </div>
+                          </SidebarLink>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={isOwner || busyCommunity === community.slug}
+                            aria-pressed={isJoined}
+                            onClick={() => void toggleSuggestedCommunity(community)}
+                            className={
+                              isJoined
+                                ? 'h-8 shrink-0 border-brand/30 bg-brand/10 px-3.5 text-xs text-brand-strong hover:bg-brand/15'
+                                : 'h-8 shrink-0 border-line px-4 text-xs text-brand hover:border-brand/40 hover:bg-brand/5'
+                            }
+                          >
+                            {isOwner ? 'Owner' : isJoined ? 'Joined' : 'Join'}
+                          </Button>
+                        </li>
+                      )
+                    })
+                  : SUGGESTED_COMMUNITIES.map((community) => {
+                      const joined = Boolean(joinedCommunities[community.id])
+                      return (
+                        <li key={community.id} className="flex items-center justify-between gap-3">
+                          <SidebarLink
+                            to="/communities"
+                            className="group flex min-w-0 flex-1 items-center gap-3 rounded-md transition-colors hover:bg-surface-muted/70"
+                          >
+                            <span
+                              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${community.iconBg}`}
+                            >
+                              {community.icon}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-ink group-hover:text-brand-strong">
+                                {community.name}
+                              </p>
+                              <p className="text-xs text-ink-muted">{community.members}</p>
+                            </div>
+                          </SidebarLink>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            aria-pressed={joined}
+                            onClick={() =>
+                              setJoinedCommunities((current) => ({
+                                ...current,
+                                [community.id]: !current[community.id],
+                              }))
+                            }
+                            className={
+                              joined
+                                ? 'h-8 shrink-0 border-brand/30 bg-brand/10 px-3.5 text-xs text-brand-strong hover:bg-brand/15'
+                                : 'h-8 shrink-0 border-line px-4 text-xs text-brand hover:border-brand/40 hover:bg-brand/5'
+                            }
+                          >
+                            {joined ? 'Joined' : 'Join'}
+                          </Button>
+                        </li>
+                      )
+                    })}
+              </ul>
+              <SidebarLink
+                to="/communities"
+                className="mt-5 flex items-center justify-between text-sm font-semibold text-brand transition-colors hover:text-brand-strong"
+              >
+                <span>See all communities</span>
+                <ChevronRightIcon />
+              </SidebarLink>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
-              <CardTitle>What’s trending</CardTitle>
+              <CardTitle>What’s Trending</CardTitle>
             </CardHeader>
-            <CardContent className="pt-2">
-              <p className="text-sm text-ink-muted">
-                Trending topics appear here once search and content APIs land.
-              </p>
+            <CardContent className="pt-4">
+              <ul className="space-y-3.5">
+                {TRENDING_TOPICS.map((topic) => (
+                  <li key={topic.id}>
+                    <SidebarLink
+                      to={`/search?q=${encodeURIComponent(topic.title)}`}
+                      className="group flex items-center gap-3 rounded-md transition-colors hover:bg-surface-muted/70"
+                    >
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">
+                        <TrendIcon />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-ink group-hover:text-brand-strong">
+                          {topic.title}
+                        </p>
+                        <p className="text-xs text-ink-muted">{topic.posts}</p>
+                      </div>
+                    </SidebarLink>
+                  </li>
+                ))}
+              </ul>
+              <SidebarLink
+                to="/search"
+                className="mt-5 flex items-center justify-between text-sm font-semibold text-brand transition-colors hover:text-brand-strong"
+              >
+                <span>See all trending topics</span>
+                <ChevronRightIcon />
+              </SidebarLink>
             </CardContent>
           </Card>
         </aside>

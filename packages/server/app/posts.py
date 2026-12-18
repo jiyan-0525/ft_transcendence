@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
+from app.comment_counts import comment_counts
 from app.models import Post, User, MediaFile, PostLike
 from app.notifications import notify
 from app.permissions import require_owner, require_role
@@ -36,12 +37,15 @@ class PostResponse(BaseModel):
     media: list[dict]
     like_count: int = 0
     liked_by_me: bool = False
+    comment_count: int = 0
 
 
-def post_response(post: Post, author: User, db: DbSession, viewer_id: int | None = None) -> PostResponse:
+def post_response(post: Post, author: User, db: DbSession, viewer_id: int | None = None,
+                  *, comment_count: int | None = None) -> PostResponse:
     media = db.get(MediaFile, post.media_id) if post.media_id else None
     return PostResponse(
         id=post.id, author_id=post.author_id, author_username=author.username,
+        comment_count=comment_count if comment_count is not None else comment_counts(db, "post", [post.id]).get(post.id, 0),
         body=post.body, created_at=post.created_at, author_avatar_url=author.avatar_url,
         like_count=db.scalar(select(func.count()).select_from(PostLike).where(PostLike.post_id == post.id)),
         liked_by_me=db.scalar(select(PostLike.id).where(PostLike.post_id == post.id, PostLike.user_id == (viewer_id or author.id))) is not None,
@@ -78,8 +82,10 @@ def list_posts(
         .where(post_read_condition(user.id))
         .order_by(Post.created_at.desc(), Post.id.desc())
         .limit(limit)
-    )
-    return [post_response(post, author, db, user.id) for post, author in rows]
+    ).all()
+    counts = comment_counts(db, "post", [post.id for post, _ in rows])
+    return [post_response(post, author, db, user.id, comment_count=counts.get(post.id, 0))
+            for post, author in rows]
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import MarkdownPreview from '@/components/blog/MarkdownPreview'
+import { CommentThread } from '@/components/feed/CommentThread'
 import type { Article } from '@/pages/BlogPage'
 import {
   Alert,
@@ -18,6 +19,7 @@ export default function ArticlePage() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
   const currentUsername = useAuthStore((state) => state.user?.username)
+  const currentRole = useAuthStore((state) => state.user?.role)
   const [article, setArticle] = useState<Article | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -151,6 +153,15 @@ export default function ArticlePage() {
           )}
         </CardContent>
       </Card>
+      {article.is_draft ? (
+        <p className="text-sm text-ink-muted">Publish this article to enable comments.</p>
+      ) : <Card id="comments" className="p-5">
+        <h2 className="text-xl font-semibold">Discussion</h2>
+        <CommentThread key={article.id} resource="articles" targetId={article.id}
+          initiallyOpen initialCount={article.comment_count ?? 0}
+          currentUsername={currentUsername} currentRole={currentRole}
+          onCountChange={(count) => setArticle((current) => current ? { ...current, comment_count: count } : current)} />
+      </Card>}
     </div>
   )
 }

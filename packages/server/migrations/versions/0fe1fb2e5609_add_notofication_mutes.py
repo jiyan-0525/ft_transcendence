@@ -1,7 +1,7 @@
 """add notification mutes
 
 Revision ID: 0fe1fb2e5609
-Revises: e3e04c35769e
+Revises: d123be60aba7
 Create Date: 2026-12-16 14:27:35.637524
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '0fe1fb2e5609'
-down_revision: Union[str, Sequence[str], None] = 'e3e04c35769e'
+down_revision: Union[str, Sequence[str], None] = 'd123be60aba7'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

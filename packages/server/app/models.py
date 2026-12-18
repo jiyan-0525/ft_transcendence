@@ -228,10 +228,19 @@ class MediaFile(Base):
 
 class Comment(Base):
     __tablename__ = "comments"
-    __table_args__ = (Index("ix_comments_post_id_id", "post_id", "id"),)
+    __table_args__ = (
+        Index("ix_comments_post_id_id", "post_id", "id"),
+        Index("ix_comments_article_id_id", "article_id", "id"),
+        CheckConstraint(
+            "(post_id IS NOT NULL AND article_id IS NULL) OR "
+            "(post_id IS NULL AND article_id IS NOT NULL)",
+            name="ck_comments_one_target",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    post_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id", ondelete="CASCADE"))
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     body: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(
@@ -427,6 +436,23 @@ class ListingMedia(Base):
         index=True,
     )
     position: Mapped[int] = mapped_column()
+
+
+class Share(Base):
+    __tablename__ = "shares"
+    __table_args__ = (
+        CheckConstraint("(article_id IS NOT NULL AND event_id IS NULL) OR (article_id IS NULL AND event_id IS NOT NULL)", name="ck_shares_one_target"),
+        UniqueConstraint("author_id", "article_id", name="uq_shares_author_article"),
+        UniqueConstraint("author_id", "event_id", name="uq_shares_author_event"),
+        Index("ix_shares_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(String(2000), server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Event(Base):

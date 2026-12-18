@@ -8,7 +8,7 @@ import MessagesPage from './MessagesPage'
 import NotificationsPage from './NotificationsPage'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => 1 }))
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it('loads chat history, marks read and persists a new message through Jinks REST routes', async () => {
   vi.spyOn(api, 'get').mockImplementation(async <T,>(path: string) => {
@@ -29,18 +29,29 @@ it('loads chat history, marks read and persists a new message through Jinks REST
   expect(post).toHaveBeenCalledWith('/conversations/7/messages', { body: 'Hi Bob' })
 })
 
-it('shows persisted notifications and updates unread count after marking one read', async () => {
+it('marks a persisted notification read when it becomes visible, without a Mark read button', async () => {
+  let callback: IntersectionObserverCallback | undefined
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: IntersectionObserverCallback) { callback = cb }
+    observe() {} unobserve() {} disconnect() {}
+  })
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   let read = false
   vi.spyOn(api, 'get').mockImplementation(async <T,>(path: string) => path.endsWith('unread-count')
     ? { unread_count: read ? 0 : 1 } as T
     : [{ id: 4, actor_username: 'bob', kind: 'post_commented', resource_id: 8, read_at: read ? 'now' : null }] as T)
-  const post = vi.spyOn(api, 'post').mockImplementation(async <T,>() => { read = true; return undefined as T })
+  const post = vi.spyOn(api, 'post').mockImplementation(async <T,>() => {
+    read = true; return { read_ids: [4], unread_count: 0 } as T
+  })
   render(<MemoryRouter><NotificationsPage /></MemoryRouter>)
   expect(await screen.findByText('bob commented on your post')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+  expect(screen.queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument()
+  await act(async () => callback?.([
+    { target: document.querySelector('[data-notification-id="4"]')!, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry,
+  ], {} as IntersectionObserver))
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Notifications (0 unread)' })).toBeInTheDocument())
-  expect(post).toHaveBeenCalledWith('/notifications/4/read')
-  expect(screen.getByText('Read')).toBeInTheDocument()
+  expect(post).toHaveBeenCalledWith('/notifications/read', { ids: [4] })
+  expect(document.querySelector('[data-notification-id="4"]')).toHaveAttribute('data-unread', 'false')
 })
 
 it('refetches notifications on notification:new and on reconnect, and unsubscribes on unmount', async () => {

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
-import { refreshChatInbox } from '@/stores/chat'
+import { refreshChatInbox, useChatStore } from '@/stores/chat'
 import { Button, Card } from '@/components/ui'
 
 type Conversation = { id: number; other_username: string; unread_count: number }
@@ -10,10 +10,11 @@ type Message = { id: number; sender_id: number; body: string }
 
 export default function MessagesPage() {
   const { conversationId } = useParams()
-  return <MessageView key={conversationId ?? 'list'} conversationId={conversationId} />
+  const drawerOpen = useChatStore((state) => state.open)
+  return <MessageView key={conversationId ?? 'list'} conversationId={conversationId} readEnabled={!drawerOpen} />
 }
 
-export function MessageView({ conversationId, onSelect }: { conversationId: string | undefined; onSelect?: (id: number) => void }) {
+export function MessageView({ conversationId, onSelect, readEnabled = true }: { conversationId: string | undefined; onSelect?: (id: number) => void; readEnabled?: boolean }) {
   const messageInputId = useId()
   const me = useAuthStore((s) => s.user?.id)
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -39,12 +40,12 @@ export function MessageView({ conversationId, onSelect }: { conversationId: stri
         const items = await api.get<Conversation[]>('/conversations')
         const history = conversationId ? await api.get<Message[]>(`/conversations/${conversationId}/messages`) : []
         if (!active) return
-        if (conversationId && !document.hidden) {
+        if (conversationId && readEnabled && !document.hidden) {
           await api.post(`/conversations/${conversationId}/read`)
           if (active) refreshChatInbox()
         }
         if (!active) return
-        setConversations(items.map((c) => String(c.id) === conversationId ? { ...c, unread_count: 0 } : c))
+        setConversations(items.map((c) => readEnabled && String(c.id) === conversationId ? { ...c, unread_count: 0 } : c))
         setMessages((existing) => {
           const byId = new Map([...existing, ...history].map((m) => [m.id, m]))
           return [...byId.values()].sort((a, b) => a.id - b.id)
@@ -60,7 +61,7 @@ export function MessageView({ conversationId, onSelect }: { conversationId: stri
     window.addEventListener('focus', update)
     document.addEventListener('visibilitychange', update)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', update); document.removeEventListener('visibilitychange', update) }
-  }, [conversationId, refresh])
+  }, [conversationId, refresh, readEnabled])
 
   async function send(event: FormEvent) {
     event.preventDefault()
