@@ -532,3 +532,202 @@ def test_archive_hides_the_community_and_notifies_members(auth, account):
     # The old address stays reserved.
     again = create_community(owner, name=community["name"])
     assert again["slug"] != community["slug"]
+
+
+def new_user(account):
+    with TestClient(app, base_url="https://testserver") as client:
+        return sign_in(client, other_account(account))
+
+
+def add_member(slug, account):
+    """Register a new user who joins the community, using a throwaway client."""
+    with TestClient(app, base_url="https://testserver") as client:
+        user = sign_in(client, other_account(account))
+        assert client.post(f"/api/communities/{slug}/join").status_code == 200
+    return user
+
+
+def test_owner_removes_a_member(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as member:
+        joiner = sign_in(member, other_account(account))
+        assert member.post(f"{base}/join").status_code == 200
+        path = f"{base}/members/{joiner['id']}"
+
+        assert owner.delete(path).status_code == 204
+        assert membership_row(db, community["id"], joiner["id"]).status == "REMOVED"
+        assert notice_count(db, joiner["id"], "community_removed") == 1
+
+        # Access ends at once, the history row stays, and there is no way back in.
+        assert member.get(f"{base}/members").status_code == 403
+        assert member.get(base).json()["viewer_role"] is None
+        assert owner.get(base).json()["member_count"] == 1
+        assert member.post(f"{base}/join").status_code == 403
+
+        # Repeating changes nothing and sends no second notice.
+        assert owner.delete(path).status_code == 204
+        assert notice_count(db, joiner["id"], "community_removed") == 1
+        assert notice_count(db, me["id"], "community_removed") == 0
+
+
+def test_remove_member_rejects_bad_requests(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+    member_user = add_member(community["slug"], account)
+    quitter = add_member(community["slug"], account)
+    stranger = new_user(account)
+    membership_row(db, community["id"], quitter["id"]).status = "LEFT"
+    db.commit()
+
+    # The owner cannot remove themselves.
+    assert owner.delete(f"{base}/members/{me['id']}").status_code == 409
+    assert membership_row(db, community["id"], me["id"]).role == "OWNER"
+
+    # Never joined, or already left: not found. Unknown user: not found.
+    assert owner.delete(f"{base}/members/{stranger['id']}").status_code == 404
+    assert owner.delete(f"{base}/members/{quitter['id']}").status_code == 404
+    assert owner.delete(f"{base}/members/999999999").status_code == 404
+    assert membership_row(db, community["id"], quitter["id"]).status == "LEFT"
+    assert owner.delete(f"/api/communities/no-such-community/members/{member_user['id']}").status_code == 404
+
+    # Bad IDs, bad origin.
+    for bad_id in (0, 2147483648):
+        assert owner.delete(f"{base}/members/{bad_id}").status_code == 422
+    response = owner.delete(
+        f"{base}/members/{member_user['id']}", headers={"Origin": "https://untrusted.example"}
+    )
+    assert response.status_code == 403
+
+    # Only the owner may remove, and only when logged in.
+    with TestClient(app, base_url="https://testserver") as other:
+        assert other.delete(f"{base}/members/{member_user['id']}").status_code == 401
+        sign_in(other, other_account(account))
+        assert other.delete(f"{base}/members/{member_user['id']}").status_code == 403
+    assert membership_row(db, community["id"], member_user["id"]).status == "ACTIVE"
+
+
+def test_transfer_ownership(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as heir:
+        successor = sign_in(heir, other_account(account))
+        assert heir.post(f"{base}/join").status_code == 200
+
+        response = owner.post(f"{base}/transfer-ownership", json={"user_id": successor["id"]})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        # The answer is what the old owner now sees.
+        assert body["owner_id"] == successor["id"]
+        assert body["owner_username"] == successor["username"]
+        assert body["viewer_role"] == "MEMBER"
+        assert body["member_count"] == 2
+
+        # Exactly one owner, in the database too.
+        db.expire_all()
+        assert db.get(Community, community["id"]).owner_id == successor["id"]
+        roles = dict(db.execute(
+            select(CommunityMember.user_id, CommunityMember.role).where(
+                CommunityMember.community_id == community["id"]
+            )
+        ).all())
+        assert roles == {me["id"]: "MEMBER", successor["id"]: "OWNER"}
+        assert notice_count(db, successor["id"], "community_owner_transferred") == 1
+        assert notice_count(db, me["id"], "community_owner_transferred") == 0
+
+        # The powers moved with the title.
+        assert owner.patch(base, json={"name": "Old owner"}).status_code == 403
+        assert heir.patch(base, json={"name": "New owner"}).status_code == 200
+        assert heir.post(f"{base}/leave").status_code == 409
+        assert owner.post(
+            f"{base}/transfer-ownership", json={"user_id": successor["id"]}
+        ).status_code == 403
+
+        # The old owner may now leave.
+        assert owner.post(f"{base}/leave").status_code == 204
+        assert heir.get(base).json()["member_count"] == 1
+
+
+def test_transfer_rejects_ineligible_targets(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    path = f"/api/communities/{community['slug']}/transfer-ownership"
+
+    dormant = add_member(community["slug"], account)
+    quitter = add_member(community["slug"], account)
+    banned = add_member(community["slug"], account)
+    stranger = new_user(account)
+    membership_row(db, community["id"], quitter["id"]).status = "LEFT"
+    db.commit()
+    membership_row(db, community["id"], banned["id"]).status = "REMOVED"
+    db.commit()
+    db.get(User, dormant["id"]).is_active = False
+    db.commit()
+
+    # Disabled account, left, removed, never joined, and yourself: all conflicts.
+    for target in (dormant, quitter, banned, stranger):
+        response = owner.post(path, json={"user_id": target["id"]})
+        assert response.status_code == 409, response.text
+    assert owner.post(path, json={"user_id": me["id"]}).status_code == 409
+    assert owner.post(path, json={"user_id": 999999999}).status_code == 404
+
+    db.expire_all()
+    assert db.get(Community, community["id"]).owner_id == me["id"]
+    assert membership_row(db, community["id"], me["id"]).role == "OWNER"
+
+
+def test_transfer_needs_the_owner_login_and_origin(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+    path = f"{base}/transfer-ownership"
+
+    with TestClient(app, base_url="https://testserver") as member:
+        joiner = sign_in(member, other_account(account))
+        assert member.post(f"{base}/join").status_code == 200
+        assert member.post(path, json={"user_id": joiner["id"]}).status_code == 403
+
+    with TestClient(app, base_url="https://testserver") as anonymous:
+        assert anonymous.post(path, json={"user_id": joiner["id"]}).status_code == 401
+
+    response = owner.post(
+        path, json={"user_id": joiner["id"]}, headers={"Origin": "https://untrusted.example"}
+    )
+    assert response.status_code == 403
+    missing = owner.post(
+        "/api/communities/no-such-community/transfer-ownership", json={"user_id": joiner["id"]}
+    )
+    assert missing.status_code == 404
+
+    db.expire_all()
+    assert db.get(Community, community["id"]).owner_id == me["id"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"user_id": "2"},
+        {"user_id": 0},
+        {"user_id": 2147483648},
+        {"user_id": 2, "role": "OWNER"},
+    ],
+)
+def test_transfer_rejects_invalid_payload(auth, account, payload):
+    owner, _ = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+
+    response = owner.post(f"/api/communities/{community['slug']}/transfer-ownership", json=payload)
+
+    assert response.status_code == 422, response.text

@@ -6,7 +6,7 @@ from datetime import datetime
 from secrets import token_hex
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -319,3 +319,60 @@ def archive_community(slug: str, db: DbSession, user: CurrentUser) -> None:
     for member_id in member_ids:
         notify(db, member_id, user.id, "community_archived", community.id)
     db.commit()
+    
+
+class TransferInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
+
+
+@router.delete(
+    "/{slug}/members/{user_id}", status_code=204, dependencies=[Depends(require_trusted_origin)]
+)
+def remove_member(
+    slug: str,
+    user_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    db: DbSession,
+    user: CurrentUser,
+) -> None:
+    community = find_community(db, slug, lock=True)
+    require_community_owner(db, community, user)
+    if user_id == user.id:
+        raise HTTPException(409, "The owner cannot be removed. Transfer ownership first.")
+    membership = db.scalar(
+        select(CommunityMember).where(
+            CommunityMember.community_id == community.id,
+            CommunityMember.user_id == user_id,
+        )
+    )
+    if membership is None or membership.status == "LEFT":
+        raise HTTPException(404, "Member not found.")
+    if membership.status == "ACTIVE":
+        membership.status = "REMOVED"
+        notify(db, user_id, user.id, "community_removed", community.id)
+        db.commit()
+    # Already REMOVED: nothing to do, no second notice.
+
+
+@router.post("/{slug}/transfer-ownership", dependencies=[Depends(require_trusted_origin)])
+def transfer_ownership(
+    slug: str, body: TransferInput, db: DbSession, user: CurrentUser
+) -> CommunityResponse:
+    community = find_community(db, slug, lock=True)
+    current = require_community_owner(db, community, user)
+    if body.user_id == user.id:
+        raise HTTPException(409, "You already own this community.")
+    target_user = db.get(User, body.user_id)
+    if target_user is None:
+        raise HTTPException(404, "User not found.")
+    target = active_membership(db, community.id, body.user_id)
+    if target is None or not target_user.is_active:
+        raise HTTPException(409, "The new owner must be an active member of this community.")
+    current.role = "MEMBER"
+    db.flush()  # free the single owner slot before taking it again
+    target.role = "OWNER"
+    community.owner_id = body.user_id
+    notify(db, body.user_id, user.id, "community_owner_transferred", community.id)
+    db.commit()
+    return fetch_response(db, user.id, community.id)
