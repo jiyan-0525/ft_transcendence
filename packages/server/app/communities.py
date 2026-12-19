@@ -13,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Community, CommunityMember, User
+from app.notifications import notify
+from app.permissions import active_membership, require_community_member
 
 router = APIRouter(prefix="/api/communities", tags=["communities"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -186,5 +188,88 @@ def list_communities(
     ).all()
     return CommunityPage(
         items=[to_response(row) for row in rows],
+        total=total, page=page, limit=limit, has_more=page * limit < total,
+    )
+
+class MemberResponse(BaseModel):
+    user_id: int
+    public_id: str
+    username: str
+    avatar_url: str | None
+    role: Literal["OWNER", "MEMBER"]
+    joined_at: datetime
+
+
+class MemberPage(BaseModel):
+    items: list[MemberResponse]
+    total: int
+    page: int
+    limit: int
+    has_more: bool
+
+
+@router.post("/{slug}/join", dependencies=[Depends(require_trusted_origin)])
+def join_community(slug: str, db: DbSession, user: CurrentUser) -> CommunityResponse:
+    community = find_community(db, slug, lock=True)
+    membership = db.scalar(
+        select(CommunityMember).where(
+            CommunityMember.community_id == community.id,
+            CommunityMember.user_id == user.id,
+        )
+    )
+    if membership is None:
+        db.add(CommunityMember(community_id=community.id, user_id=user.id, role="MEMBER", status="ACTIVE"))
+        notify(db, community.owner_id, user.id, "community_joined", community.id)
+    elif membership.status == "REMOVED":
+        raise HTTPException(403, "You were removed from this community and cannot rejoin.")
+    elif membership.status == "LEFT":
+        membership.status = "ACTIVE"
+        membership.role = "MEMBER"
+        membership.joined_at = func.now()
+        notify(db, community.owner_id, user.id, "community_joined", community.id)
+    # Already ACTIVE: nothing to change, no second notice.
+    db.commit()
+    return fetch_response(db, user.id, community.id)
+
+
+@router.post("/{slug}/leave", status_code=204, dependencies=[Depends(require_trusted_origin)])
+def leave_community(slug: str, db: DbSession, user: CurrentUser) -> None:
+    community = find_community(db, slug, lock=True)
+    membership = active_membership(db, community.id, user.id)
+    if membership is None:
+        return  # never joined, already left, or removed: nothing to do
+    if membership.role == "OWNER":
+        raise HTTPException(409, "Transfer ownership before leaving this community.")
+    membership.status = "LEFT"
+    db.commit()
+
+
+@router.get("/{slug}/members")
+def list_members(
+    slug: str,
+    db: DbSession,
+    user: CurrentUser,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> MemberPage:
+    community = find_community(db, slug)
+    require_community_member(db, community, user)
+    conditions = (CommunityMember.community_id == community.id, CommunityMember.status == "ACTIVE")
+    total = db.scalar(select(func.count()).select_from(CommunityMember).where(*conditions))
+    rows = db.execute(
+        select(CommunityMember, User)
+        .join(User, User.id == CommunityMember.user_id)
+        .where(*conditions)
+        .order_by(CommunityMember.role != "OWNER", CommunityMember.joined_at, CommunityMember.id)
+        .offset((page - 1) * limit).limit(limit)
+    ).all()
+    return MemberPage(
+        items=[
+            MemberResponse(
+                user_id=u.id, public_id=u.public_id, username=u.username,
+                avatar_url=u.avatar_url, role=m.role, joined_at=m.joined_at,
+            )
+            for m, u in rows
+        ],
         total=total, page=page, limit=limit, has_more=page * limit < total,
     )

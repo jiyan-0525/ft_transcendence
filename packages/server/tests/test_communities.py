@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.main import app
-from app.models import Community, CommunityMember
+from app.models import Community, CommunityMember, Notification, User
 from tests.mailbox import verify_account
 from tests.test_auth import auth, account, credentials  # noqa: F401
 
@@ -239,3 +239,176 @@ def test_list_requires_login(auth):
     client, _ = auth
 
     assert client.get("/api/communities").status_code == 401
+    
+    
+def notice_count(db, recipient_id, kind="community_joined"):
+    return db.scalar(
+        select(func.count()).select_from(Notification).where(
+            Notification.recipient_id == recipient_id, Notification.kind == kind
+        )
+    )
+
+
+def membership_row(db, community_id, user_id):
+    db.expire_all()
+    return db.scalar(
+        select(CommunityMember).where(
+            CommunityMember.community_id == community_id,
+            CommunityMember.user_id == user_id,
+        )
+    )
+
+
+def test_join_is_immediate_and_idempotent(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    path = f"/api/communities/{community['slug']}/join"
+
+    with TestClient(app, base_url="https://testserver") as other:
+        joiner = sign_in(other, other_account(account))
+
+        response = other.post(path)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["id"] == community["id"]
+        assert body["viewer_role"] == "MEMBER"
+        assert body["member_count"] == 2
+
+        # Joining again changes nothing and sends no second notice.
+        again = other.post(path)
+        assert again.status_code == 200
+        assert again.json()["member_count"] == 2
+        rows = db.scalars(
+            select(CommunityMember).where(
+                CommunityMember.community_id == community["id"],
+                CommunityMember.user_id == joiner["id"],
+            )
+        ).all()
+        assert [(r.role, r.status) for r in rows] == [("MEMBER", "ACTIVE")]
+
+        assert notice_count(db, me["id"]) == 1
+        notice = db.scalar(select(Notification).where(
+            Notification.recipient_id == me["id"], Notification.kind == "community_joined"))
+        assert (notice.actor_id, notice.resource_id) == (joiner["id"], community["id"])
+
+    # The owner is already a member: nothing changes, no self-notice.
+    response = owner.post(path)
+    assert response.status_code == 200
+    assert response.json()["viewer_role"] == "OWNER"
+    assert notice_count(db, me["id"]) == 1
+
+
+def test_join_rejects_bad_requests(auth, account):
+    client, db = auth
+    assert client.post("/api/communities/board-games/join").status_code == 401
+
+    sign_in(client, account)
+    community = create_community(client)
+    path = f"/api/communities/{community['slug']}/join"
+
+    response = client.post(path, headers={"Origin": "https://untrusted.example"})
+    assert response.status_code == 403
+    assert client.post("/api/communities/no-such-community/join").status_code == 404
+
+    db.get(Community, community["id"]).archived_at = datetime.now(UTC)
+    db.commit()
+    assert client.post(path).status_code == 404
+
+
+def test_leave_rejoin_and_owner_cannot_leave(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    # The owner must transfer ownership first.
+    assert owner.post(f"{base}/leave").status_code == 409
+    assert membership_row(db, community["id"], me["id"]).role == "OWNER"
+
+    with TestClient(app, base_url="https://testserver") as other:
+        joiner = sign_in(other, other_account(account))
+
+        # Leaving without being a member does nothing.
+        assert other.post(f"{base}/leave").status_code == 204
+        assert membership_row(db, community["id"], joiner["id"]) is None
+
+        assert other.post(f"{base}/join").status_code == 200
+        assert other.get(f"{base}/members").status_code == 200
+
+        assert other.post(f"{base}/leave").status_code == 204
+        assert other.post(f"{base}/leave").status_code == 204  # safe to repeat
+        assert membership_row(db, community["id"], joiner["id"]).status == "LEFT"
+        assert notice_count(db, me["id"]) == 1  # leaving sends no notice
+
+        # Access ends at once.
+        assert other.get(f"{base}/members").status_code == 403
+        detail = other.get(base).json()
+        assert detail["viewer_role"] is None
+        assert detail["member_count"] == 1
+
+        # A voluntary leaver can come back; the owner is told again.
+        response = other.post(f"{base}/join")
+        assert response.status_code == 200
+        assert response.json()["viewer_role"] == "MEMBER"
+        assert membership_row(db, community["id"], joiner["id"]).status == "ACTIVE"
+        assert notice_count(db, me["id"]) == 2
+
+
+def test_removed_member_cannot_rejoin(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as other:
+        joiner = sign_in(other, other_account(account))
+        assert other.post(f"{base}/join").status_code == 200
+
+        # The remove endpoint comes later; mark the row directly.
+        membership_row(db, community["id"], joiner["id"]).status = "REMOVED"
+        db.commit()
+
+        assert other.post(f"{base}/join").status_code == 403
+        assert other.post(f"{base}/leave").status_code == 204
+        assert membership_row(db, community["id"], joiner["id"]).status == "REMOVED"
+        assert other.get(f"{base}/members").status_code == 403
+
+
+def test_roster_is_members_only_and_paginated(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+    path = f"{base}/members"
+
+    body = owner.get(path).json()
+    assert body["total"] == 1
+    item = body["items"][0]
+    assert set(item) == {"user_id", "public_id", "username", "avatar_url", "role", "joined_at"}
+    assert item["user_id"] == me["id"]
+    assert item["username"] == me["username"]
+    assert item["role"] == "OWNER"
+    assert item["public_id"] == db.get(User, me["id"]).public_id
+    assert item["avatar_url"] is None
+
+    with TestClient(app, base_url="https://testserver") as other:
+        assert other.get(path).status_code == 401
+        sign_in(other, other_account(account))
+        assert other.get(path).status_code == 403  # a known community, but not a member
+        assert other.get("/api/communities/no-such-community/members").status_code == 404
+
+        assert other.post(f"{base}/join").status_code == 200
+        body = other.get(path).json()
+        assert body["total"] == 2
+        assert [i["role"] for i in body["items"]] == ["OWNER", "MEMBER"]
+
+        first = other.get(f"{path}?page=1&limit=1").json()
+        assert (first["total"], first["has_more"], len(first["items"])) == (2, True, 1)
+        assert first["items"][0]["role"] == "OWNER"
+        last = other.get(f"{path}?page=2&limit=1").json()
+        assert last["has_more"] is False
+        assert last["items"][0]["role"] == "MEMBER"
+
+        for query in ("page=0", "limit=0", "limit=101"):
+            assert other.get(f"{path}?{query}").status_code == 422
