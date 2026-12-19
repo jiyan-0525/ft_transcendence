@@ -11,7 +11,7 @@ from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.comment_counts import comment_counts
 from app.models import Post, User, MediaFile, PostLike
 from app.notifications import notify
-from app.permissions import require_owner, require_role
+from app.permissions import require_community_writer, require_owner, require_role
 from app.visibility import post_read_condition
 from app.media_lifecycle import storage_lock, bind_media, release_media
 
@@ -27,6 +27,10 @@ class PostInput(BaseModel):
     media_ids: list[int] | None = Field(default=None, max_length=1)
 
 
+class PostCreate(PostInput):
+    community_id: int | None = Field(default=None, ge=1, le=2147483647)
+
+
 class PostResponse(BaseModel):
     id: int
     author_id: int
@@ -38,6 +42,7 @@ class PostResponse(BaseModel):
     like_count: int = 0
     liked_by_me: bool = False
     comment_count: int = 0
+    community_id: int | None = None
 
 
 def post_response(post: Post, author: User, db: DbSession, viewer_id: int | None = None,
@@ -50,6 +55,7 @@ def post_response(post: Post, author: User, db: DbSession, viewer_id: int | None
         like_count=db.scalar(select(func.count()).select_from(PostLike).where(PostLike.post_id == post.id)),
         liked_by_me=db.scalar(select(PostLike.id).where(PostLike.post_id == post.id, PostLike.user_id == (viewer_id or author.id))) is not None,
         media=[{'id': media.id, 'url': f'/api/media/{media.id}', 'content_type': media.content_type}] if media else [],
+        community_id=post.community_id,
     )
 
 
@@ -79,7 +85,7 @@ def list_posts(
     rows = db.execute(
         select(Post, User)
         .join(User, Post.author_id == User.id)
-        .where(post_read_condition(user.id))
+        .where(post_read_condition(user.id), Post.community_id.is_(None))
         .order_by(Post.created_at.desc(), Post.id.desc())
         .limit(limit)
     ).all()
@@ -89,12 +95,14 @@ def list_posts(
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_trusted_origin)])
-def create_post(body: PostInput, db: DbSession, user: CurrentUser) -> PostResponse:
+def create_post(body: PostCreate, db: DbSession, user: CurrentUser) -> PostResponse:
     storage_lock(db)
+    if body.community_id is not None:
+        require_community_writer(db, body.community_id, user)
     media_id = owned_media_id(body, db, user)
     if not body.body and media_id is None:
         raise HTTPException(422, 'Add text or one image.')
-    post = Post(author_id=user.id, body=body.body, media_id=media_id)
+    post = Post(author_id=user.id, body=body.body, media_id=media_id, community_id=body.community_id)
     db.add(post)
     db.commit()
     db.refresh(post)

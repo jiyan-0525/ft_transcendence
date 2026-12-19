@@ -1,13 +1,15 @@
 import re
 from datetime import UTC, datetime
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select
 
 from app.main import app
-from app.models import Community, CommunityMember, Notification, User
+from app.models import Community, CommunityMember, Friendship, Notification, Post, User
 from tests.mailbox import verify_account
 from tests.test_auth import auth, account, credentials  # noqa: F401
 
@@ -731,3 +733,165 @@ def test_transfer_rejects_invalid_payload(auth, account, payload):
     response = owner.post(f"/api/communities/{community['slug']}/transfer-ownership", json=payload)
 
     assert response.status_code == 422, response.text
+    
+
+def upload_png(client):
+    image = BytesIO()
+    Image.new("RGB", (4, 3), "red").save(image, format="PNG")
+    response = client.post(
+        "/api/media", files={"file": ("pic.png", image.getvalue(), "image/png")}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def add_friendship(db, first_id, second_id):
+    low, high = sorted((first_id, second_id))
+    db.add(Friendship(user_a_id=low, user_b_id=high))
+    db.commit()
+
+
+def test_member_publishes_a_community_post(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as member:
+        author = sign_in(member, other_account(account))
+        assert member.post(f"{base}/join").status_code == 200
+
+        response = member.post(
+            "/api/posts", json={"body": "Hello community", "community_id": community["id"]}
+        )
+        assert response.status_code == 201, response.text
+        post = response.json()
+        assert post["community_id"] == community["id"]
+        assert post["author_id"] == author["id"]
+        db.expire_all()
+        assert db.get(Post, post["id"]).community_id == community["id"]
+
+        # A normal post stays personal, and the owner can publish too.
+        personal = member.post("/api/posts", json={"body": "Just friends"}).json()
+        assert personal["community_id"] is None
+        response = owner.post(
+            "/api/posts", json={"body": "Welcome", "community_id": community["id"]}
+        )
+        assert response.status_code == 201
+
+        # A post can never move between personal and community scope.
+        response = member.patch(f"/api/posts/{post['id']}", json={"body": "Edited", "community_id": None})
+        assert response.status_code == 422
+        response = member.patch(
+            f"/api/posts/{personal['id']}", json={"body": "Edited", "community_id": community["id"]}
+        )
+        assert response.status_code == 422
+
+
+def test_community_post_needs_active_membership_and_a_valid_community(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+    payload = {"body": "Hello", "community_id": community["id"]}
+
+    with TestClient(app, base_url="https://testserver") as other, \
+            TestClient(app, base_url="https://testserver") as anonymous:
+        user = sign_in(other, other_account(account))
+        assert other.post("/api/posts", json=payload).status_code == 403  # not a member yet
+        assert other.post(f"{base}/join").status_code == 200
+        assert other.post("/api/posts", json=payload).status_code == 201
+
+        assert other.post(f"{base}/leave").status_code == 204
+        assert other.post("/api/posts", json=payload).status_code == 403
+        assert other.post(f"{base}/join").status_code == 200
+        assert owner.delete(f"{base}/members/{user['id']}").status_code == 204
+        assert other.post("/api/posts", json=payload).status_code == 403
+
+        assert other.post("/api/posts", json={"body": "Hi", "community_id": 999999999}).status_code == 404
+        for bad_id in (0, -1, 2147483648):
+            response = other.post("/api/posts", json={"body": "Hi", "community_id": bad_id})
+            assert response.status_code == 422, bad_id
+        assert anonymous.post("/api/posts", json=payload).status_code == 401
+        response = owner.post("/api/posts", json=payload, headers={"Origin": "https://untrusted.example"})
+        assert response.status_code == 403
+
+        # An archived community takes no new posts.
+        assert owner.delete(base).status_code == 204
+        assert owner.post("/api/posts", json=payload).status_code == 404
+
+    count = db.scalar(select(func.count()).select_from(Post).where(Post.community_id == community["id"]))
+    assert count == 1  # only the post made while a member
+
+
+def test_community_posts_are_readable_by_members_only(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as author_c, \
+            TestClient(app, base_url="https://testserver") as friend_c, \
+            TestClient(app, base_url="https://testserver") as stranger_c:
+        author = sign_in(author_c, other_account(account))
+        friend = sign_in(friend_c, other_account(account))
+        sign_in(stranger_c, other_account(account))
+        add_friendship(db, author["id"], friend["id"])
+        assert author_c.post(f"{base}/join").status_code == 200
+
+        image = upload_png(author_c)
+        post = author_c.post(
+            "/api/posts",
+            json={"body": "Members only", "media_ids": [image["id"]], "community_id": community["id"]},
+        ).json()
+        personal = author_c.post("/api/posts", json={"body": "For friends"}).json()
+        post_path = f"/api/posts/{post['id']}"
+
+        def can_read(client):
+            return [
+                client.get(post_path).status_code,
+                client.get(f"{post_path}/comments").status_code,
+                client.get(image["url"]).status_code,
+            ]
+
+        # Members can read; a friend of the author who is not a member cannot.
+        assert can_read(author_c) == [200, 200, 200]
+        assert can_read(owner) == [200, 200, 200]
+        assert can_read(friend_c) == [404, 404, 404]
+        assert can_read(stranger_c) == [404, 404, 404]
+        assert friend_c.post(f"{post_path}/comments", json={"body": "hi"}).status_code == 404
+        assert friend_c.put(f"{post_path}/like").status_code == 404
+        assert friend_c.delete(f"{post_path}/like").status_code == 404
+
+        # The old rule for personal posts is unchanged.
+        assert friend_c.get(f"/api/posts/{personal['id']}").status_code == 200
+        assert stranger_c.get(f"/api/posts/{personal['id']}").status_code == 404
+
+        # Joining opens everything, including comments and likes.
+        assert friend_c.post(f"{base}/join").status_code == 200
+        assert can_read(friend_c) == [200, 200, 200]
+        assert friend_c.post(f"{post_path}/comments", json={"body": "hi"}).status_code == 201
+        assert friend_c.put(f"{post_path}/like").status_code == 200
+
+        # Community posts stay out of the personal list, the feed and profile pages.
+        listed = [item["id"] for item in author_c.get("/api/posts").json()]
+        assert personal["id"] in listed and post["id"] not in listed
+        feed = author_c.get("/api/feed?type=post").json()["items"]
+        feed_ids = [item["id"] for item in feed if item["kind"] == "POST"]
+        assert personal["id"] in feed_ids and post["id"] not in feed_ids
+        content = friend_c.get(f"/api/users/{author['id']}/content?type=post").json()["items"]
+        content_ids = [item["id"] for item in content]
+        assert personal["id"] in content_ids and post["id"] not in content_ids
+
+        # Leaving closes access at once; the uploader keeps their own image preview.
+        assert friend_c.post(f"{base}/leave").status_code == 204
+        assert can_read(friend_c) == [404, 404, 404]
+        assert friend_c.put(f"{post_path}/like").status_code == 404
+        assert author_c.post(f"{base}/leave").status_code == 204
+        assert author_c.get(post_path).status_code == 404
+        assert author_c.get(image["url"]).status_code == 200
+
+        # The post stays for the members who remain, until the community is archived.
+        assert can_read(owner) == [200, 200, 200]
+        assert owner.delete(base).status_code == 204
+        assert can_read(owner) == [404, 404, 404]

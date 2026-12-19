@@ -37,3 +37,16 @@ def require_community_owner(db: Session, community: Community, user: User) -> Co
     if membership is None or membership.role != "OWNER":
         raise HTTPException(403, "Only the community owner can perform this action.")
     return membership
+
+
+def require_community_writer(db: Session, community_id: int, user: User) -> Community:
+    """For writes: lock the live community row, then require an active membership."""
+    community = db.scalar(
+        select(Community)
+        .where(Community.id == community_id, Community.archived_at.is_(None))
+        .with_for_update()
+    )
+    if community is None:
+        raise HTTPException(404, "Community not found.")
+    require_community_member(db, community, user)
+    return community
