@@ -148,3 +148,94 @@ def test_detail_is_readable_by_non_members(auth, account):
     row.archived_at = datetime.now(UTC)
     db.commit()
     assert owner.get(path).status_code == 404
+    
+    
+def ids(response):
+    assert response.status_code == 200, response.text
+    return {item["id"] for item in response.json()["items"]}
+
+
+def test_list_search_by_name_and_numeric_id(auth, account):
+    client, _ = auth
+    sign_in(client, account)
+    tag = uuid4().hex[:8]
+    chess = create_community(client, name=f"Chess {tag}")
+    go = create_community(client, name=f"Go {tag}")
+
+    body = client.get(f"/api/communities?q={tag.upper()}").json()
+    assert body["total"] == 2
+    assert {item["id"] for item in body["items"]} == {chess["id"], go["id"]}
+
+    # An exact numeric ID matches too.
+    assert go["id"] in ids(client.get(f"/api/communities?q={go['id']}"))
+
+    # SQL wildcards are plain text; huge or zero numbers do not crash.
+    assert client.get("/api/communities?q=%25").json()["total"] == 0
+    assert client.get("/api/communities?q=_").json()["total"] == 0
+    assert client.get("/api/communities?q=" + "9" * 100).json()["total"] == 0
+    assert client.get("/api/communities?q=0").status_code == 200
+
+
+def test_list_scopes_and_archived_communities(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    tag = uuid4().hex[:8]
+    mine = create_community(owner, name=f"Mine {tag}")
+    hidden = create_community(owner, name=f"Hidden {tag}")
+    db.get(Community, hidden["id"]).archived_at = datetime.now(UTC)
+    db.commit()
+
+    assert ids(owner.get(f"/api/communities?q={tag}")) == {mine["id"]}
+    assert ids(owner.get(f"/api/communities?q={tag}&scope=owned")) == {mine["id"]}
+    assert ids(owner.get(f"/api/communities?q={tag}&scope=joined")) == {mine["id"]}
+    assert owner.get(f"/api/communities?q={tag}").json()["items"][0]["viewer_role"] == "OWNER"
+
+    with TestClient(app, base_url="https://testserver") as other:
+        sign_in(other, other_account(account))
+        assert ids(other.get(f"/api/communities?q={tag}")) == {mine["id"]}
+        assert ids(other.get(f"/api/communities?q={tag}&scope=owned")) == set()
+        assert ids(other.get(f"/api/communities?q={tag}&scope=joined")) == set()
+        assert other.get(f"/api/communities?q={tag}").json()["items"][0]["viewer_role"] is None
+
+
+def test_list_pagination_and_sorting(auth, account):
+    client, _ = auth
+    sign_in(client, account)
+    tag = uuid4().hex[:8]
+    made = [create_community(client, name=f"{name} {tag}") for name in ("Charlie", "alpha", "Bravo")]
+
+    newest = client.get(f"/api/communities?q={tag}&sort=newest").json()
+    assert [item["id"] for item in newest["items"]] == [m["id"] for m in reversed(made)]
+
+    by_name = client.get(f"/api/communities?q={tag}&sort=name").json()
+    assert [item["name"].split()[0] for item in by_name["items"]] == ["alpha", "Bravo", "Charlie"]
+
+    first = client.get(f"/api/communities?q={tag}&sort=name&page=1&limit=2").json()
+    assert (first["total"], first["page"], first["limit"], first["has_more"]) == (3, 1, 2, True)
+    assert len(first["items"]) == 2
+
+    second = client.get(f"/api/communities?q={tag}&sort=name&page=2&limit=2").json()
+    assert second["has_more"] is False
+    assert len(second["items"]) == 1
+
+    empty = client.get(f"/api/communities?q={tag}&sort=name&page=3&limit=2").json()
+    assert empty["items"] == []
+    assert empty["total"] == 3
+    assert empty["has_more"] is False
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["page=0", "page=1000001", "limit=0", "limit=101", "scope=everything", "sort=oldest", "q=" + "x" * 121],
+)
+def test_list_rejects_invalid_parameters(auth, account, query):
+    client, _ = auth
+    sign_in(client, account)
+
+    assert client.get(f"/api/communities?{query}").status_code == 422
+
+
+def test_list_requires_login(auth):
+    client, _ = auth
+
+    assert client.get("/api/communities").status_code == 401

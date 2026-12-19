@@ -6,9 +6,9 @@ from datetime import datetime
 from secrets import token_hex
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
@@ -128,3 +128,63 @@ def create_community(body: CommunityInput, db: DbSession, user: CurrentUser) -> 
 def get_community(slug: str, db: DbSession, user: CurrentUser) -> CommunityResponse:
     community = find_community(db, slug)
     return fetch_response(db, user.id, community.id)
+
+class CommunityPage(BaseModel):
+    items: list[CommunityResponse]
+    total: int
+    page: int
+    limit: int
+    has_more: bool
+
+
+def like_pattern(search: str) -> str:
+    """Make %, _ and backslash in the search text count as plain characters."""
+    escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+@router.get("")
+def list_communities(
+    db: DbSession,
+    user: CurrentUser,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    scope: Literal["all", "joined", "owned"] = "all",
+    sort: Literal["newest", "name"] = "newest",
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> CommunityPage:
+    conditions = [Community.archived_at.is_(None)]
+
+    search = (q or "").strip()
+    if search:
+        matches = [Community.name.ilike(like_pattern(search), escape="\\")]
+        # Only a plain positive 32-bit number also matches the exact ID.
+        if search.isascii() and search.isdigit() and 1 <= int(search) <= 2_147_483_647:
+            matches.append(Community.id == int(search))
+        conditions.append(or_(*matches))
+
+    if scope == "owned":
+        conditions.append(Community.owner_id == user.id)
+    elif scope == "joined":
+        conditions.append(
+            select(CommunityMember.id).where(
+                CommunityMember.community_id == Community.id,
+                CommunityMember.user_id == user.id,
+                CommunityMember.status == "ACTIVE",
+            ).exists()
+        )
+
+    if sort == "newest":
+        order = [Community.created_at.desc(), Community.id.desc()]
+    else:
+        order = [func.lower(Community.name), Community.id]
+
+    total = db.scalar(select(func.count()).select_from(Community).where(*conditions))
+    rows = db.execute(
+        community_query(user.id).where(*conditions).order_by(*order)
+        .offset((page - 1) * limit).limit(limit)
+    ).all()
+    return CommunityPage(
+        items=[to_response(row) for row in rows],
+        total=total, page=page, limit=limit, has_more=page * limit < total,
+    )
