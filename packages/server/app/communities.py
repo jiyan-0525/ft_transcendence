@@ -7,14 +7,14 @@ from secrets import token_hex
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Community, CommunityMember, User
 from app.notifications import notify
-from app.permissions import active_membership, require_community_member
+from app.permissions import active_membership, require_community_member, require_community_owner
 
 router = APIRouter(prefix="/api/communities", tags=["communities"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -273,3 +273,49 @@ def list_members(
         ],
         total=total, page=page, limit=limit, has_more=page * limit < total,
     )
+    
+    
+class CommunityPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Left out = unchanged. An explicit null fails the type check.
+    name: Name = Field(default=None)
+    description: Description = Field(default=None)
+
+
+@router.patch("/{slug}", dependencies=[Depends(require_trusted_origin)])
+def update_community(
+    slug: str, body: CommunityPatch, db: DbSession, user: CurrentUser
+) -> CommunityResponse:
+    community = find_community(db, slug, lock=True)
+    require_community_owner(db, community, user)
+    if not body.model_fields_set:
+        raise HTTPException(422, "Send at least one field to change.")
+    if "name" in body.model_fields_set:
+        community.name = body.name  # the slug stays the same
+    if "description" in body.model_fields_set:
+        community.description = body.description
+    db.commit()
+    return fetch_response(db, user.id, community.id)
+
+
+@router.delete("/{slug}", status_code=204, dependencies=[Depends(require_trusted_origin)])
+def archive_community(slug: str, db: DbSession, user: CurrentUser) -> None:
+    # Not find_community: the owner repeating the request must still find it.
+    community = db.scalar(select(Community).where(Community.slug == slug).with_for_update())
+    if community is None or (community.archived_at is not None and community.owner_id != user.id):
+        raise HTTPException(404, "Community not found.")
+    require_community_owner(db, community, user)
+    if community.archived_at is not None:
+        return  # already archived: nothing to do, no second notice
+    member_ids = db.scalars(
+        select(CommunityMember.user_id).where(
+            CommunityMember.community_id == community.id,
+            CommunityMember.status == "ACTIVE",
+            CommunityMember.user_id != user.id,
+        )
+    ).all()
+    community.archived_at = func.now()
+    for member_id in member_ids:
+        notify(db, member_id, user.id, "community_archived", community.id)
+    db.commit()

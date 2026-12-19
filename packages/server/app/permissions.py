@@ -33,7 +33,7 @@ def require_community_member(db: Session, community: Community, user: User) -> C
 
 
 def require_community_owner(db: Session, community: Community, user: User) -> CommunityMember:
-    membership = require_community_member(db, community, user)
-    if membership.role != "OWNER":
+    membership = active_membership(db, community.id, user.id)
+    if membership is None or membership.role != "OWNER":
         raise HTTPException(403, "Only the community owner can perform this action.")
     return membership

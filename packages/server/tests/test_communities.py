@@ -412,3 +412,123 @@ def test_roster_is_members_only_and_paginated(auth, account):
 
         for query in ("page=0", "limit=0", "limit=101"):
             assert other.get(f"{path}?{query}").status_code == 422
+
+            
+def test_patch_updates_only_the_fields_sent(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner, description="Old text.")
+    path = f"/api/communities/{community['slug']}"
+
+    response = owner.patch(path, json={"name": "  Table Top Games  "})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == "Table Top Games"
+    assert body["description"] == "Old text."  # left out = unchanged
+    assert body["slug"] == community["slug"]  # the address never changes
+
+    response = owner.patch(path, json={"description": ""})
+    assert response.status_code == 200
+    assert response.json()["description"] == ""
+    assert response.json()["name"] == "Table Top Games"
+
+    db.expire_all()
+    row = db.get(Community, community["id"])
+    assert (row.name, row.description, row.slug) == ("Table Top Games", "", community["slug"])
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"name": None},
+        {"description": None},
+        {"name": "ab"},
+        {"name": "x" * 81},
+        {"description": "x" * 2001},
+        {"slug": "new-address"},
+        {"owner_id": 2},
+        {"visibility": "PUBLIC"},
+        {"member_count": 5},
+    ],
+)
+def test_patch_rejects_invalid_input(auth, account, payload):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner, description="Keep me.")
+
+    response = owner.patch(f"/api/communities/{community['slug']}", json=payload)
+
+    assert response.status_code == 422, response.text
+    db.expire_all()
+    row = db.get(Community, community["id"])
+    assert (row.name, row.description, row.slug) == ("Board Games", "Keep me.", community["slug"])
+
+
+def test_patch_and_archive_need_the_owner(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    path = f"/api/communities/{community['slug']}"
+    untrusted = {"Origin": "https://untrusted.example"}
+
+    assert owner.patch(path, json={"name": "New name"}, headers=untrusted).status_code == 403
+    assert owner.delete(path, headers=untrusted).status_code == 403
+
+    with TestClient(app, base_url="https://testserver") as other:
+        assert other.patch(path, json={"name": "Hijack"}).status_code == 401
+        assert other.delete(path).status_code == 401
+
+        sign_in(other, other_account(account))
+        # A non-member and then a plain member: neither may manage it.
+        for _ in range(2):
+            assert other.patch(path, json={"name": "Hijack"}).status_code == 403
+            assert other.delete(path).status_code == 403
+            assert other.post(f"{path}/join").status_code == 200
+        assert other.get(path).json()["name"] == "Board Games"
+
+    assert owner.patch("/api/communities/no-such-community", json={"name": "Whatever"}).status_code == 404
+    db.expire_all()
+    assert db.get(Community, community["id"]).archived_at is None
+
+
+def test_archive_hides_the_community_and_notifies_members(auth, account):
+    owner, db = auth
+    me = sign_in(owner, account)
+    community = create_community(owner, name=f"Archive Me {uuid4().hex[:8]}")
+    path = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as member, \
+            TestClient(app, base_url="https://testserver") as outsider:
+        joiner = sign_in(member, other_account(account))
+        stranger = sign_in(outsider, other_account(account))
+        assert member.post(f"{path}/join").status_code == 200
+
+        assert owner.delete(path).status_code == 204
+
+        # Nothing is deleted; only access disappears.
+        db.expire_all()
+        assert db.get(Community, community["id"]).archived_at is not None
+        assert membership_row(db, community["id"], joiner["id"]).status == "ACTIVE"
+
+        for client in (owner, member, outsider):
+            assert client.get(path).status_code == 404
+            assert client.get(f"{path}/members").status_code == 404
+            assert client.post(f"{path}/join").status_code == 404
+        assert community["id"] not in ids(owner.get("/api/communities?scope=joined"))
+        assert community["id"] not in ids(owner.get("/api/communities"))
+
+        # Active members hear about it once; the owner and strangers do not.
+        assert notice_count(db, joiner["id"], "community_archived") == 1
+        assert notice_count(db, me["id"], "community_archived") == 0
+        assert notice_count(db, stranger["id"], "community_archived") == 0
+
+        # The owner repeating it is fine; anyone else sees a missing community.
+        assert owner.delete(path).status_code == 204
+        assert notice_count(db, joiner["id"], "community_archived") == 1
+        assert member.delete(path).status_code == 404
+        assert outsider.delete(path).status_code == 404
+
+    # The old address stays reserved.
+    again = create_community(owner, name=community["name"])
+    assert again["slug"] != community["slug"]
