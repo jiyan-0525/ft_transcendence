@@ -895,3 +895,162 @@ def test_community_posts_are_readable_by_members_only(auth, account):
         assert can_read(owner) == [200, 200, 200]
         assert owner.delete(base).status_code == 204
         assert can_read(owner) == [404, 404, 404]
+        
+def test_community_post_list_is_members_only_and_paginated(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+    path = f"{base}/posts"
+    payload = {"community_id": community["id"]}
+
+    with TestClient(app, base_url="https://testserver") as member, \
+            TestClient(app, base_url="https://testserver") as outsider, \
+            TestClient(app, base_url="https://testserver") as anonymous:
+        author = sign_in(member, other_account(account))
+        sign_in(outsider, other_account(account))
+        assert member.post(f"{base}/join").status_code == 200
+
+        made = []
+        for text in ("first", "second", "third"):
+            response = member.post("/api/posts", json={"body": text, **payload})
+            assert response.status_code == 201, response.text
+            made.append(response.json()["id"])
+        personal = member.post("/api/posts", json={"body": "personal"}).json()
+        newest = owner.post("/api/posts", json={"body": "welcome", **payload}).json()
+
+        body = member.get(path).json()
+        assert [p["id"] for p in body["items"]] == [newest["id"], *reversed(made)]
+        assert personal["id"] not in [p["id"] for p in body["items"]]
+        assert body["total"] == 4
+        item = body["items"][-1]
+        assert item["community_id"] == community["id"]
+        assert item["author_username"] == author["username"]
+        assert {"like_count", "liked_by_me", "comment_count", "media"} <= set(item)
+
+        first = member.get(f"{path}?page=1&limit=3").json()
+        assert (first["total"], first["has_more"], len(first["items"])) == (4, True, 3)
+        second = member.get(f"{path}?page=2&limit=3").json()
+        assert (second["has_more"], len(second["items"])) == (False, 1)
+        empty = member.get(f"{path}?page=3&limit=3").json()
+        assert (empty["items"], empty["total"], empty["has_more"]) == ([], 4, False)
+
+        # Members only, and only for a community that exists.
+        assert outsider.get(path).status_code == 403
+        assert anonymous.get(path).status_code == 401
+        assert owner.get("/api/communities/no-such-community/posts").status_code == 404
+        for query in ("page=0", "limit=0", "limit=101"):
+            assert member.get(f"{path}?{query}").status_code == 422
+
+        # A former member's posts stay with their name, but access is gone.
+        assert member.post(f"{base}/leave").status_code == 204
+        assert member.get(path).status_code == 403
+        remaining = owner.get(path).json()["items"]
+        assert made[0] in [p["id"] for p in remaining]
+        assert remaining[-1]["author_username"] == author["username"]
+
+    assert owner.delete(base).status_code == 204
+    assert owner.get(path).status_code == 404
+
+
+def test_community_post_edit_and_delete_rules(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as author_c, \
+            TestClient(app, base_url="https://testserver") as peer_c, \
+            TestClient(app, base_url="https://testserver") as stranger_c:
+        sign_in(author_c, other_account(account))
+        sign_in(peer_c, other_account(account))
+        sign_in(stranger_c, other_account(account))
+        for client in (author_c, peer_c):
+            assert client.post(f"{base}/join").status_code == 200
+
+        def publish(text):
+            response = author_c.post(
+                "/api/posts", json={"body": text, "community_id": community["id"]}
+            )
+            assert response.status_code == 201, response.text
+            return response.json()["id"]
+
+        first, second, third = publish("one"), publish("two"), publish("three")
+
+        # Only the author edits.
+        response = author_c.patch(f"/api/posts/{first}", json={"body": "one, edited"})
+        assert response.status_code == 200, response.text
+        assert response.json()["body"] == "one, edited"
+        assert response.json()["community_id"] == community["id"]
+        for client in (owner, peer_c, stranger_c):
+            assert client.patch(f"/api/posts/{first}", json={"body": "hijack"}).status_code == 403
+
+        # Deleting: the author, or the community owner. Nobody else.
+        assert peer_c.delete(f"/api/posts/{first}").status_code == 403
+        assert stranger_c.delete(f"/api/posts/{first}").status_code == 403
+        assert owner.delete(f"/api/posts/{first}").status_code == 204
+        assert author_c.delete(f"/api/posts/{second}").status_code == 204
+        db.expire_all()
+        assert db.get(Post, first) is None
+        assert db.get(Post, second) is None
+
+        # The owner's power stops at this community's posts.
+        personal = author_c.post("/api/posts", json={"body": "personal"}).json()["id"]
+        assert owner.delete(f"/api/posts/{personal}").status_code == 403
+
+        # A former member can no longer edit or delete; the owner still can.
+        assert author_c.post(f"{base}/leave").status_code == 204
+        assert author_c.patch(f"/api/posts/{third}", json={"body": "late edit"}).status_code == 403
+        assert author_c.delete(f"/api/posts/{third}").status_code == 403
+        db.expire_all()
+        assert db.get(Post, third) is not None
+        assert owner.delete(f"/api/posts/{third}").status_code == 204
+
+        # In an archived community nothing can be edited or deleted.
+        assert author_c.post(f"{base}/join").status_code == 200
+        fourth = publish("four")
+        assert owner.delete(base).status_code == 204
+        assert author_c.patch(f"/api/posts/{fourth}", json={"body": "x"}).status_code == 404
+        assert author_c.delete(f"/api/posts/{fourth}").status_code == 404
+        assert owner.delete(f"/api/posts/{fourth}").status_code == 404
+
+
+def test_owner_may_delete_community_comments(auth, account):
+    owner, db = auth
+    sign_in(owner, account)
+    community = create_community(owner)
+    base = f"/api/communities/{community['slug']}"
+
+    with TestClient(app, base_url="https://testserver") as author_c, \
+            TestClient(app, base_url="https://testserver") as peer_c:
+        sign_in(author_c, other_account(account))
+        sign_in(peer_c, other_account(account))
+        for client in (author_c, peer_c):
+            assert client.post(f"{base}/join").status_code == 200
+
+        post = author_c.post(
+            "/api/posts", json={"body": "talk", "community_id": community["id"]}
+        ).json()["id"]
+
+        def comment(client, text, post_id=post):
+            response = client.post(f"/api/posts/{post_id}/comments", json={"body": text})
+            assert response.status_code == 201, response.text
+            return response.json()["id"]
+
+        mine, theirs, extra = comment(author_c, "mine"), comment(peer_c, "theirs"), comment(author_c, "extra")
+
+        # Another member cannot delete someone else's comment; the owner can.
+        assert peer_c.delete(f"/api/comments/{mine}").status_code == 403
+        assert owner.delete(f"/api/comments/{mine}").status_code == 204
+        assert peer_c.delete(f"/api/comments/{theirs}").status_code == 204
+
+        # After leaving, the author cannot touch the comment; the owner still can.
+        assert author_c.post(f"{base}/leave").status_code == 204
+        assert author_c.delete(f"/api/comments/{extra}").status_code == 404
+        assert owner.delete(f"/api/comments/{extra}").status_code == 204
+        assert owner.get(f"/api/posts/{post}/comments").json() == []
+
+        # The owner's power stops at community posts.
+        personal = author_c.post("/api/posts", json={"body": "personal"}).json()["id"]
+        note = comment(author_c, "private", personal)
+        assert owner.delete(f"/api/comments/{note}").status_code == 403

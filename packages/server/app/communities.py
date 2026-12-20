@@ -12,9 +12,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
-from app.models import Community, CommunityMember, User
+from app.comment_counts import comment_counts
+from app.models import Community, CommunityMember, Post, User
 from app.notifications import notify
 from app.permissions import active_membership, require_community_member, require_community_owner
+from app.posts import PostResponse, post_response
+from app.visibility import post_read_condition
 
 router = APIRouter(prefix="/api/communities", tags=["communities"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -376,3 +379,40 @@ def transfer_ownership(
     notify(db, body.user_id, user.id, "community_owner_transferred", community.id)
     db.commit()
     return fetch_response(db, user.id, community.id)
+
+
+class PostPage(BaseModel):
+    items: list[PostResponse]
+    total: int
+    page: int
+    limit: int
+    has_more: bool
+
+
+@router.get("/{slug}/posts")
+def list_community_posts(
+    slug: str,
+    db: DbSession,
+    user: CurrentUser,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> PostPage:
+    community = find_community(db, slug)
+    require_community_member(db, community, user)
+    conditions = (Post.community_id == community.id, post_read_condition(user.id))
+    total = db.scalar(select(func.count()).select_from(Post).where(*conditions))
+    rows = db.execute(
+        select(Post, User)
+        .join(User, Post.author_id == User.id)
+        .where(*conditions)
+        .order_by(Post.created_at.desc(), Post.id.desc())
+        .offset((page - 1) * limit).limit(limit)
+    ).all()
+    counts = comment_counts(db, "post", [post.id for post, _ in rows])
+    return PostPage(
+        items=[
+            post_response(post, author, db, user.id, comment_count=counts.get(post.id, 0))
+            for post, author in rows
+        ],
+        total=total, page=page, limit=limit, has_more=page * limit < total,
+    )

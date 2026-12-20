@@ -114,6 +114,9 @@ def update_post(post_id: int, body: PostInput, db: DbSession, user: CurrentUser)
     storage_lock(db)
     post = find_post(db, post_id)
     require_owner(user, post.author_id)
+    if post.community_id is not None:
+        # Authors must still be active members of a live community to edit.
+        require_community_writer(db, post.community_id, user)
     media_id = owned_media_id(body, db, user) if body.media_ids is not None else post.media_id
     if not body.body and media_id is None:
         raise HTTPException(422, 'Add text or one image.')
@@ -130,7 +133,12 @@ def update_post(post_id: int, body: PostInput, db: DbSession, user: CurrentUser)
 def delete_post(post_id: int, db: DbSession, user: CurrentUser) -> None:
     storage_lock(db)
     post = find_post(db, post_id)
-    if user.id != post.author_id:
+    if post.community_id is not None and user.role not in ("MODERATOR", "ADMIN"):
+        # 404 if archived, 403 if not an active member.
+        community = require_community_writer(db, post.community_id, user)
+        if user.id != post.author_id and user.id != community.owner_id:
+            raise HTTPException(403, "Only the author or the community owner can delete this post.")
+    elif user.id != post.author_id:
         require_role(user, "MODERATOR", "ADMIN")
     previous_id = post.media_id
     db.delete(post)

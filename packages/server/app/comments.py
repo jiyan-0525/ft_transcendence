@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Article, Comment, Post, User
-from app.permissions import require_role
+from app.permissions import owns_live_community, require_role
 from app.posts import find_readable_post
 from app.notifications import notify
 
@@ -119,7 +119,12 @@ def delete_comment(comment_id: ResourceId, db: DbSession, user: CurrentUser) -> 
     comment = db.get(Comment, comment_id)
     if comment is None:
         raise HTTPException(404, "Comment not found.")
-    if user.id != comment.author_id:
+    post = db.get(Post, comment.post_id) if comment.post_id is not None else None
+    owns_community = (
+        post is not None and post.community_id is not None
+        and owns_live_community(db, post.community_id, user.id)
+    )
+    if user.id != comment.author_id and not owns_community:
         require_role(user, "MODERATOR", "ADMIN")
     if user.role not in ("MODERATOR", "ADMIN"):
         if comment.article_id is not None:

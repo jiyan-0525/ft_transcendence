@@ -50,3 +50,13 @@ def require_community_writer(db: Session, community_id: int, user: User) -> Comm
         raise HTTPException(404, "Community not found.")
     require_community_member(db, community, user)
     return community
+
+
+def owns_live_community(db: Session, community_id: int, user_id: int) -> bool:
+    return db.scalar(
+        select(Community.id).where(
+            Community.id == community_id,
+            Community.owner_id == user_id,
+            Community.archived_at.is_(None),
+        )
+    ) is not None
