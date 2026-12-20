@@ -223,23 +223,30 @@ Planned:
 
 ## 6. Communities
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/api/communities` | Browse/search communities |
-| `POST` | `/api/communities` | Create a community; caller becomes owner |
-| `GET` | `/api/communities/:id` | Community detail and membership |
-| `PATCH` | `/api/communities/:id` | Owner edits description, visibility |
-| `DELETE` | `/api/communities/:id` | Owner deletes the community |
-| `POST` | `/api/communities/:id/join` | Join |
-| `DELETE` | `/api/communities/:id/leave` | Leave (owner must transfer or delete) |
-| `GET` | `/api/communities/:id/members` | Member list |
-| `POST` | `/api/communities/:id/members` | Owner adds a member |
-| `DELETE` | `/api/communities/:id/members/:userId` | Owner removes a member |
-| `GET` | `/api/communities/:id/content` | Community-scoped feed |
+Implemented in `packages/server/app/communities.py`. Rules, permission matrix and
+error cases are in the [community API contract](handoff/community-api-contract.md).
+All routes need a session; writes also pass the trusted-origin check. Communities
+are `PUBLIC` only and joining is immediate. Roles are `OWNER` and `MEMBER`. Routes
+use the slug.
 
-Community visibility is checked for every read and write. A non-member requesting
-a restricted community by ID receives `403` or `404` according to the visibility
-policy, not a partial response.
+| Method | Path | Result |
+|---|---|---|
+| `GET` | `/api/communities` | Page of communities: `q` (name substring; a plain number also matches that exact ID), `scope=all\|joined\|owned`, `sort=newest\|name`, `page`, `limit` |
+| `POST` | `/api/communities` | 201; the creator becomes the `OWNER` |
+| `GET` | `/api/communities/:slug` | Community with `member_count` and the viewer's `viewer_role` |
+| `PATCH` | `/api/communities/:slug` | Owner edits `name` / `description` |
+| `DELETE` | `/api/communities/:slug` | Owner archives it (204); data is kept |
+| `POST` | `/api/communities/:slug/join` | Join, safe to repeat; a removed user gets 403 |
+| `POST` | `/api/communities/:slug/leave` | Leave (204); the owner gets 409 until ownership is transferred |
+| `GET` | `/api/communities/:slug/members` | Roster page, members only |
+| `DELETE` | `/api/communities/:slug/members/:userId` | Owner removes a member (204) |
+| `POST` | `/api/communities/:slug/transfer-ownership` | Owner hands ownership to an active member |
+| `GET` | `/api/communities/:slug/posts` | Page of community posts, members only |
+
+Community posts are created with `POST /api/posts` and an optional `community_id`.
+They are readable (detail, comments, likes, images) only by active members of a
+live community; friendship with the author grants nothing. They are not returned
+by `GET /api/posts`, `/api/feed` or profile content.
 
 ---
 
@@ -566,8 +573,17 @@ New messages, typing and online status arrive over the WebSocket (§14).
 | `PATCH` | `/api/notifications/settings` | Update preferences |
 
 Triggers: friend request received/accepted, comment or reaction on owned content,
-added to/removed from a community, attended event modified/cancelled, and a new
-event in a followed community.
+attended event modified/cancelled, and a new event in a followed community.
+
+Community notifications (implemented). `resource_id` is the community ID. There are
+no self-notifications and no repeated notices for repeated actions:
+
+| Kind | Recipient | When |
+|---|---|---|
+| `community_joined` | the owner | someone newly joins or rejoins |
+| `community_removed` | the removed member | the owner removes them |
+| `community_owner_transferred` | the new owner | ownership is handed to them |
+| `community_archived` | every other active member | the owner archives the community |
 
 ---
 
@@ -638,7 +654,7 @@ for a user and computes presence per user.
 | `chat:read` | `{ conversationId, userId, messageId }` | Read receipt |
 | `notification:new` | `{ id, kind, actorId, resourceId }` | **Implemented.** Sent to every tab of the recipient after the notification is committed. Clients refetch `GET /api/notifications` and the unread count; the web app's Notifications page does this, a global unread badge is not wired yet. |
 | `presence:update` | `{ userId, online }` | **Implemented.** Friends only. A user is online while at least one tab is connected; friends get `online: true` on the first tab and `online: false` when the last tab closes. Right after `ws:ready`, a new socket gets one `online: true` frame per friend who is already online |
-| `community:member_changed` | `{ communityId, userId, action }` | Optional live update |
+| `community:member_changed` | `{ communityId, userId, action }` | Planned, **not implemented**. Community changes are delivered as `notification:new` today (kinds in §11) |
 | `event:changed` | `{ eventId, action }` | Optional live update |
 | `ws:error` | `{ code, message }` | Invalid frame or forbidden action. Codes: `INVALID_PAYLOAD` (bad JSON, missing `type`, `conversationId` not a number), `FORBIDDEN` (not a member or no longer friends), `UNSUPPORTED_EVENT` (type not implemented) |
 
@@ -662,8 +678,10 @@ is pushed.
 ## 15. Open decisions
 
 1. Session cookie versus bearer-only for the SPA; both may be supported.
-2. Final visibility policy for `COMMUNITY` content: `403` versus `404` for
-   non-members.
+2. ~~Visibility policy for community content~~ Decided for communities: a known
+   PUBLIC community answers `403` to non-members for the roster and post list; an
+   inaccessible post, comment or image answers `404`. See the
+   [community API contract](handoff/community-api-contract.md).
 3. Whether live read receipts (`chat:read`) are in scope. Typing indicators are
    implemented (§14).
 4. Signed media URLs versus authenticated streaming for large files.

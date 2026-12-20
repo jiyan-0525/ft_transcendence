@@ -1054,3 +1054,59 @@ def test_owner_may_delete_community_comments(auth, account):
         personal = author_c.post("/api/posts", json={"body": "personal"}).json()["id"]
         note = comment(author_c, "private", personal)
         assert owner.delete(f"/api/comments/{note}").status_code == 403
+        
+        
+@pytest.mark.parametrize("action", ["join", "remove", "transfer", "archive"])
+def test_notification_failure_rolls_back_the_change(auth, account, action, monkeypatch):
+    from app.notifications import notify as real_notify
+
+    _, db = auth
+
+    def failing_notify(*args, **kwargs):
+        real_notify(*args, **kwargs)
+        raise RuntimeError("notification failed")
+
+    with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as owner, \
+            TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as member:
+        me = sign_in(owner, account)
+        other = sign_in(member, other_account(account))
+        community = create_community(owner)
+        base = f"/api/communities/{community['slug']}"
+        if action != "join":
+            assert member.post(f"{base}/join").status_code == 200
+
+        monkeypatch.setattr("app.communities.notify", failing_notify)
+        if action == "join":
+            response = member.post(f"{base}/join")
+        elif action == "remove":
+            response = owner.delete(f"{base}/members/{other['id']}")
+        elif action == "transfer":
+            response = owner.post(f"{base}/transfer-ownership", json={"user_id": other["id"]})
+        else:
+            response = owner.delete(base)
+        assert response.status_code == 500
+
+    # Production closes the request's session, which rolls back anything uncommitted.
+    # The shared test session stays open, so do that here, then check nothing remains.
+    db.rollback()
+    db.expire_all()
+    row = db.get(Community, community["id"])
+    assert row.archived_at is None
+    assert row.owner_id == me["id"]
+    states = {
+        m.user_id: (m.role, m.status)
+        for m in db.scalars(
+            select(CommunityMember).where(CommunityMember.community_id == community["id"])
+        )
+    }
+    expected = {me["id"]: ("OWNER", "ACTIVE")}
+    if action != "join":
+        expected[other["id"]] = ("MEMBER", "ACTIVE")
+    assert states == expected
+    kind = {
+        "join": "community_joined",
+        "remove": "community_removed",
+        "transfer": "community_owner_transferred",
+        "archive": "community_archived",
+    }[action]
+    assert db.scalar(select(func.count()).select_from(Notification).where(Notification.kind == kind)) == 0
