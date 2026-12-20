@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Article, Comment, Post, User
-from app.permissions import owns_live_community, require_role
+from app.permissions import owns_live_community, require_community_writer, require_role
 from app.posts import find_readable_post
 from app.notifications import notify
 
@@ -79,7 +79,9 @@ def list_comments(
 
 @router.post("/posts/{post_id}/comments", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def create_comment(post_id: ResourceId, body: CommentInput, db: DbSession, user: CurrentUser) -> CommentResponse:
-    find_readable_post(db, post_id, user.id)
+    post = find_readable_post(db, post_id, user.id)
+    if post.community_id is not None:
+        require_community_writer(db, post.community_id, user)
     comment = Comment(post_id=post_id, author_id=user.id, body=body.body)
     db.add(comment)
     db.flush()

@@ -156,6 +156,9 @@ def find_readable_post(db: DbSession, post_id: int, viewer_id: int) -> Post:
 @router.put("/{post_id}/like", dependencies=[Depends(require_trusted_origin)])
 def like_post(post_id: int, db: DbSession, user: CurrentUser) -> PostResponse:
     post = find_readable_post(db, post_id, user.id)
+    if post.community_id is not None:
+        # Re-check under the community lock so a removal cannot be outrun.
+        require_community_writer(db, post.community_id, user)
     already = db.scalar(select(PostLike.id).where(PostLike.post_id == post_id, PostLike.user_id == user.id))
     if already is None:
         db.add(PostLike(post_id=post_id, user_id=user.id))
@@ -170,6 +173,9 @@ def like_post(post_id: int, db: DbSession, user: CurrentUser) -> PostResponse:
 @router.delete("/{post_id}/like", dependencies=[Depends(require_trusted_origin)])
 def unlike_post(post_id: int, db: DbSession, user: CurrentUser) -> PostResponse:
     post = find_readable_post(db, post_id, user.id)
+    if post.community_id is not None:
+        # Re-check under the community lock so a removal cannot be outrun.
+        require_community_writer(db, post.community_id, user)
     db.query(PostLike).filter(PostLike.post_id == post_id, PostLike.user_id == user.id).delete()
     db.commit()
     return post_response(post, db.get(User, post.author_id), db, user.id)

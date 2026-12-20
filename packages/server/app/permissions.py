@@ -44,7 +44,7 @@ def require_community_writer(db: Session, community_id: int, user: User) -> Comm
     community = db.scalar(
         select(Community)
         .where(Community.id == community_id, Community.archived_at.is_(None))
-        .with_for_update()
+        .with_for_update(read=True)  # shared: members write in parallel, owner actions wait
     )
     if community is None:
         raise HTTPException(404, "Community not found.")
