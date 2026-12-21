@@ -14,6 +14,7 @@ from app.comments import router as comments_router
 from app.notifications import router as notifications_router
 from app.accounts import router as accounts_router
 from app.admin import router as admin_router
+from app.admin_content import router as admin_content_router
 from app.config import settings
 from app.feed import router as feed_router
 from app.event_management import router as event_management_router
@@ -50,6 +51,7 @@ app.include_router(notifications_router)
 app.include_router(media_router)
 app.include_router(auth_router)
 app.include_router(accounts_router)
+app.include_router(admin_content_router)
 app.include_router(admin_router)
 app.include_router(posts_router)
 app.include_router(friends_router)

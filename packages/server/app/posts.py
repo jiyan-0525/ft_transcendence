@@ -125,6 +125,8 @@ def delete_post(post_id: int, db: DbSession, user: CurrentUser) -> None:
     if user.id != post.author_id:
         require_role(user, "MODERATOR", "ADMIN")
     previous_id = post.media_id
+    from app.permissions import audit_content_removal
+    audit_content_removal(db, user, post.author_id, "post", post.id)
     db.delete(post)
     release_media(db, previous_id)
     db.commit()

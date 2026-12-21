@@ -400,6 +400,8 @@ def delete_listing(listing_id: int, db: DbSession, user: CurrentUser) -> None:
     attached_ids = list(
         db.scalars(select(ListingMedia.media_id).where(ListingMedia.listing_id == listing.id))
     )
+    from app.permissions import audit_content_removal
+    audit_content_removal(db, user, listing.seller_id, "listing", listing.id)
     db.delete(listing)
     db.flush()
     for media_id in attached_ids:

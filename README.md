@@ -160,6 +160,9 @@ For a new account, open its verification email there and confirm before login.
 Settings supports email/password changes; the login page offers Remember me and
 password reset. Local test messages are not delivered to real mailboxes.
 
+See [administration completion](docs/handoff/admin-completion.md) for the staff
+content panel, verified profile/email edits and retained-data account deletion.
+
 See [account security and administration](docs/handoff/account-security-admin.md)
 for SMTP settings, migration compatibility, first-admin bootstrap and test steps.
 The existing WebSocket foundation remains responsible for Session/Origin checks

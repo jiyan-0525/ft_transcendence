@@ -589,13 +589,26 @@ per request; a URL alone is not authorisation.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/admin/users` | List/search users (Admin, Moderator) |
-| `PATCH` | `/api/admin/users/:id/role` | Assign `USER`, `MODERATOR` or `ADMIN` (Admin only) |
-| `DELETE` | `/api/admin/users/:id` | Disable or delete an account (Admin only) |
-| `GET` | `/api/admin/content` | Moderation queue (Admin, Moderator) |
-| `POST` | `/api/admin/content/:id/hide` | Hide content (Admin, Moderator) |
+| `GET` | `/api/admin/users` | Search users including email (ADMIN only); q, offset, limit |
+| `GET` | `/api/admin/users/{id}` | Account detail (ADMIN only) |
+| `PATCH` | `/api/admin/users/{id}` | Edit allowed profile fields, request verified email change, role/status or avatar reset; administrator password required |
+| `DELETE` | `/api/admin/users/{id}` | Logical deletion with retained history; administrator password required |
+| `POST` | `/api/admin/users/{id}/revoke-sessions` | Revoke sessions and unused account tokens (ADMIN only) |
+| `GET` | `/api/admin/audit` | Recent successful administrative actions (ADMIN only) |
+| `GET` | `/api/admin/content` | Filtered/paginated moderation content (ADMIN, MODERATOR) |
+| `GET` | `/api/admin/content/{kind}/{content_id}/media/{media_id}` | Staff-only preview of an image attached to the specified content |
 
-Regular users receive `403` for every admin route.
+Content removal reuses the existing post/comment/article/listing DELETE routes.
+Moderating an upcoming event uses `POST /api/events/{id}/cancel` with a reason;
+it does not grant organizer editing or participant-management powers. There is no
+separate `/role` or `/content/:id/hide` endpoint.
+
+Authenticated USER requests receive 403; unauthenticated requests receive 401.
+MODERATOR can enter the content panel but cannot fetch user emails or manage
+accounts/roles/sessions. Staff roles never grant private-chat access or community
+ownership. Admin email edits require confirmation at the new address. See
+[administration completion](handoff/admin-completion.md) for request fields,
+logical-deletion retention, concurrency rules and the complete permission matrix.
 
 ---
 
