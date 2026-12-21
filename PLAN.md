@@ -208,7 +208,7 @@ Indexes cover every foreign key and every column used in a filter or sort:
 | 6 | User | Major — advanced permissions (platform, community, ownership) | 2 | B | 1, W4 |
 | 7 | Web | Minor — ORM | 1 | B | 1, W1 |
 | 8 | User | Minor — notification system | 1 | C | 2, W2 |
-| 9 | Web | Minor — advanced search (keywords, filters, sort, pagination, visibility) | 1 | E | 4, W5 |
+| 9 | Web | Minor — advanced search (keywords, filters, sort, pagination, visibility) | 1 | A | 4, W5 |
 | 10 | Web | Minor — file upload and management | 1 | B | 1, W3 |
 | 11 | Web | Minor — custom design system (10+ reusable components) | 1 | A | 1, W1–W3 |
 | 12 | User | Minor — OAuth 2.0 (one external provider) | 1 | A+B | 1, W4 |
@@ -259,11 +259,11 @@ An incomplete module scores **zero**. Every module must satisfy all six:
 
 | Member | Development responsibility | Project role | Weeks |
 |---|---|---|---|
-| **A — Jiyan** | Frontend architecture, shared UI, design system, Profile, Feed, Blog UI and frontend integration | Product Owner + Developer | 1–6 |
+| **A — Jiyan** | Frontend architecture, shared UI, design system, Profile, Feed, Blog UI, unified search, and frontend integration | Product Owner + Developer | 1–6 |
 | **B** | Backend foundation, auth, database, files, platform permissions, OAuth, deployment | Technical Lead + Developer | 1–6 |
 | **C** | Friends, chat, presence, notifications, reconnect recovery | Project Manager / Scrum Master + Developer | 1–6 |
 | **D** | Communities, member management, community content, Events integration | Developer | 4–6 |
-| **E** | Marketplace, unified search, filters, sorting, pagination, contact seller | Developer | 4–6 |
+| **E** | Marketplace, filters, sorting, pagination, contact seller | Developer | 4–6 |
 
 ### 7.1 Duties beyond code
 
@@ -275,7 +275,7 @@ An incomplete module scores **zero**. Every module must satisfy all six:
   documentation and owns the legal-page deadline.
 - **D** — owns community and event integration; contributes to the test suite and
   the demo rehearsal.
-- **E** — owns marketplace and search; contributes to the end-to-end demo and
+- **E** — owns marketplace; contributes to the end-to-end demo and
   search-permission checks.
 
 ### 7.2 Collaboration boundaries
@@ -286,7 +286,7 @@ An incomplete module scores **zero**. Every module must satisfy all six:
   migrations and tests against B's conventions.
 - **C provides the notification mechanism.** Domain owners define triggers and
   recipient rules.
-- **E provides unified search.** Domain owners provide visibility rules and query
+- **A provides unified search.** Domain owners provide visibility rules and query
   support.
 - A, B and C keep the shared foundation running and help D/E ramp up in Week 4.
 - Every module is developed by its owner and tested by a different member.
