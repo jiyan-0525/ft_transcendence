@@ -11,6 +11,7 @@ from fastapi import (
 )
 from sqlalchemy import select, func
 
+from app.account_security import serialize_event_registration
 from app.auth import (
     DbSession,
     get_current_user,
@@ -332,6 +333,7 @@ def rsvp_event(
     db: DbSession,
     user: CurrentUser,
 ) -> EventRead:
+    serialize_event_registration(db, user.id)
     event = lock_event(db, event_id)
     require_open_event(event)
 
@@ -381,6 +383,7 @@ def withdraw_rsvp(
     db: DbSession,
     user: CurrentUser,
 ) -> Response:
+    serialize_event_registration(db, user.id)
     event = lock_event(db, event_id)
     registration = find_registration(db, event.id, user.id)
 

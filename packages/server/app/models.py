@@ -23,6 +23,7 @@ class User(Base):
     __tablename__ = "users"
 
     __table_args__ = (
+        CheckConstraint("deleted_at IS NULL OR NOT is_active", name="ck_users_deleted_inactive"),
         CheckConstraint(
             "role IN ('USER', 'MODERATOR', 'ADMIN')",
             name="ck_users_role",
@@ -30,6 +31,7 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     password_login_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     public_id: Mapped[str] = mapped_column(String(19), unique=True, default=new_public_id)
