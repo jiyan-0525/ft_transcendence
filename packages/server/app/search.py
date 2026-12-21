@@ -1,14 +1,16 @@
 """Unified, permission-aware search across users and published content."""
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import and_, or_, select
 
-from app.auth import CurrentUser, DbSession
+from app.auth import DbSession, get_current_user
 from app.models import Article, Event, Listing, Post, User
 from app.visibility import post_read_condition
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
