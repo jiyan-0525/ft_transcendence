@@ -1,5 +1,6 @@
 import AccountActionPage from './pages/AccountActionPage'
 import SettingsPage from './pages/SettingsPage'
+import SearchPage from './pages/SearchPage'
 import AdminPage from './pages/AdminPage'
 import MessagesPage from './pages/MessagesPage'
 import NotificationsPage from './pages/NotificationsPage'
@@ -161,9 +162,10 @@ export const routes: RouteObject[] = [
       { path: 'notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
       {
         path: 'search',
-        element: planned(
-          'Search',
-          'Search users and published content with filters and pagination.',
+        element: (
+          <RequireAuth>
+            <SearchPage />
+          </RequireAuth>
         ),
       },
       {
