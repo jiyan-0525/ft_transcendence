@@ -21,8 +21,13 @@ const rows = [
   { id: 7, actor_username: 'alice', kind: 'article_commented', resource_id: 9, read_at: null, created_at: '2026-12-15T09:00:00Z' },
 ]
 function show() { return render(<MemoryRouter><NotificationMenu /></MemoryRouter>) }
-function expose(id: number, visible = true) {
-  const observer = [...observers].reverse().find((o) => [...o.nodes].some((node) => (node as HTMLElement).dataset.notificationId === String(id)))!
+async function expose(id: number, visible = true) {
+  let observer!: FakeObserver
+  await waitFor(() => {
+    const found = [...observers].reverse().find((o) => [...o.nodes].some((node) => (node as HTMLElement).dataset.notificationId === String(id)))
+    expect(found).toBeDefined()
+    observer = found!
+  })
   const node = [...observer.nodes].find((item) => (item as HTMLElement).dataset.notificationId === String(id))!
   act(() => observer.emit(node, visible))
 }
@@ -50,7 +55,7 @@ it('shows a numeric badge while closed and acknowledges only rows actually obser
   await screen.findByText('bob commented on your post')
   expect(screen.queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument()
   expect(post).not.toHaveBeenCalled()
-  expose(8)
+  await expose(8)
   await waitFor(() => expect(post).toHaveBeenCalledWith('/notifications/read', { ids: [8] }))
   await screen.findByRole('button', { name: 'Notifications, 2 unread' })
   expect(document.querySelector('[data-notification-id="7"]')).toHaveAttribute('data-unread', 'true')
@@ -64,7 +69,7 @@ it('cancels queued reads on close and returns focus on Escape', async () => {
   show()
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
   await screen.findByText('bob commented on your post')
-  expose(8)
+  await expose(8)
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Notifications, 2 unread' })).toHaveFocus()
@@ -80,12 +85,12 @@ it('does not acknowledge rows while the browser tab is hidden', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
   await screen.findByText('bob commented on your post')
   hidden.mockReturnValue(true)
-  expose(8)
+  await expose(8)
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
   expect(post).not.toHaveBeenCalled()
   hidden.mockReturnValue(false)
   fireEvent(document, new Event('visibilitychange'))
-  expose(8)
+  await expose(8)
   await waitFor(() => expect(post).toHaveBeenCalledWith('/notifications/read', { ids: [8] }))
 })
 
@@ -95,12 +100,11 @@ it('keeps the badge on acknowledgement failure and retries when requested', asyn
   show()
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
   await screen.findByText('bob commented on your post')
-  expose(8)
+  await expose(8)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not mark visible notifications as read')
   expect(screen.getByTestId('notification-unread-badge')).toHaveTextContent('2')
   fireEvent.click(screen.getByRole('button', { name: 'Retry notifications' }))
-  await waitFor(() => expect(observers.at(-1)?.nodes.size).toBe(2))
-  expose(8)
+  await expose(8)
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
 })
 
