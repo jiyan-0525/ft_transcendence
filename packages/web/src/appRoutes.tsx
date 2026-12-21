@@ -2,6 +2,8 @@ import AccountActionPage from './pages/AccountActionPage'
 import SettingsPage from './pages/SettingsPage'
 import SearchPage from './pages/SearchPage'
 import AdminPage from './pages/AdminPage'
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage'
+import TermsOfServicePage from './pages/TermsOfServicePage'
 import MessagesPage from './pages/MessagesPage'
 import NotificationsPage from './pages/NotificationsPage'
 import type { RouteObject } from 'react-router-dom'
@@ -178,11 +180,11 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'legal/privacy',
-        element: planned('Privacy Policy', 'Product-specific privacy policy.'),
+        element: <PrivacyPolicyPage />,
       },
       {
         path: 'legal/terms',
-        element: planned('Terms of Service', 'Product-specific terms of service.'),
+        element: <TermsOfServicePage />,
       },
       {
          path: 'legal/cookies',
