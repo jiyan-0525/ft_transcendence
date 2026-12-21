@@ -33,6 +33,18 @@ const TYPE_OPTIONS: { value: SearchType; label: string }[] = [
   { value: 'listings', label: 'Marketplace' },
 ]
 
+const LISTING_CATEGORIES = [
+  'electronics',
+  'books',
+  'furniture',
+  'clothing',
+  'sports',
+  'musical_instruments',
+  'other',
+]
+const LISTING_STATUSES = ['AVAILABLE', 'RESERVED', 'SOLD']
+const EVENT_STATUSES = ['SCHEDULED', 'CANCELLED']
+
 const PAGE_SIZE = 20
 
 const TYPE_BADGE: Record<SearchResultItem['type'], string> = {
@@ -49,6 +61,8 @@ export default function SearchPage() {
   const rawType = (searchParams.get('type') ?? 'all') as SearchType
   const type: SearchType = TYPE_OPTIONS.some((o) => o.value === rawType) ? rawType : 'all'
   const sort: SearchSort = searchParams.get('sort') === 'oldest' ? 'oldest' : 'recent'
+  const category = searchParams.get('category') ?? ''
+  const status = searchParams.get('status') ?? ''
   const offset = Math.max(0, Number.parseInt(searchParams.get('offset') ?? '0', 10) || 0)
 
   const [input, setInput] = useState(q)
@@ -70,6 +84,8 @@ export default function SearchPage() {
         if (q.trim()) params.set('q', q.trim())
         params.set('type', type)
         params.set('sort', sort)
+        if (type === 'listings' && category) params.set('category', category)
+        if ((type === 'listings' || type === 'events') && status) params.set('status', status)
         params.set('limit', String(PAGE_SIZE))
         params.set('offset', String(offset))
         const res = await api.get<SearchResponse>(`/search?${params.toString()}`)
@@ -86,16 +102,30 @@ export default function SearchPage() {
     return () => {
       cancelled = true
     }
-  }, [q, type, sort, offset])
+  }, [q, type, sort, category, status, offset])
 
-  function updateParams(next: Partial<{ q: string; type: SearchType; sort: SearchSort; offset: number }>) {
+  function updateParams(
+    next: Partial<{ q: string; type: SearchType; sort: SearchSort; category: string; status: string; offset: number }>,
+  ) {
     const params = new URLSearchParams(searchParams)
     if (next.q !== undefined) {
       if (next.q.trim()) params.set('q', next.q.trim())
       else params.delete('q')
     }
-    if (next.type !== undefined) params.set('type', next.type)
+    if (next.type !== undefined) {
+      params.set('type', next.type)
+      if (next.type !== 'listings') params.delete('category')
+      if (next.type !== 'listings' && next.type !== 'events') params.delete('status')
+    }
     if (next.sort !== undefined) params.set('sort', next.sort)
+    if (next.category !== undefined) {
+      if (next.category) params.set('category', next.category)
+      else params.delete('category')
+    }
+    if (next.status !== undefined) {
+      if (next.status) params.set('status', next.status)
+      else params.delete('status')
+    }
     if (next.offset !== undefined) {
       if (next.offset > 0) params.set('offset', String(next.offset))
       else params.delete('offset')
@@ -154,18 +184,58 @@ export default function SearchPage() {
           ))}
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-gray-600">
-          Sort
-          <select
-            value={sort}
-            onChange={(e) => updateParams({ sort: e.target.value as SearchSort, offset: 0 })}
-            aria-label="Sort results"
-            className="rounded border border-gray-300 px-2 py-1 text-xs"
-          >
-            <option value="recent">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          {type === 'listings' && (
+            <label className="flex items-center gap-2 text-xs text-gray-600">
+              Category
+              <select
+                value={category}
+                onChange={(e) => updateParams({ category: e.target.value, offset: 0 })}
+                aria-label="Filter by category"
+                className="rounded border border-gray-300 px-2 py-1 text-xs"
+              >
+                <option value="">All</option>
+                {LISTING_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c.replace(/_/g, ' ')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {(type === 'listings' || type === 'events') && (
+            <label className="flex items-center gap-2 text-xs text-gray-600">
+              Status
+              <select
+                value={status}
+                onChange={(e) => updateParams({ status: e.target.value, offset: 0 })}
+                aria-label="Filter by status"
+                className="rounded border border-gray-300 px-2 py-1 text-xs"
+              >
+                <option value="">All</option>
+                {(type === 'listings' ? LISTING_STATUSES : EVENT_STATUSES).map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="flex items-center gap-2 text-xs text-gray-600">
+            Sort
+            <select
+              value={sort}
+              onChange={(e) => updateParams({ sort: e.target.value as SearchSort, offset: 0 })}
+              aria-label="Sort results"
+              className="rounded border border-gray-300 px-2 py-1 text-xs"
+            >
+              <option value="recent">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       {error && (
