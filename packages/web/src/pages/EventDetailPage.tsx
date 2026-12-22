@@ -59,10 +59,13 @@ export default function EventDetailPage() {
     setBusy(true)
     setActionError('')
     try {
-      const updated = event.my_rsvp_status === 'GOING'
-        ? await cancelRsvp(event.id)
-        : await rsvpEvent(event.id)
-      setEvent(updated)
+      if (event.my_rsvp_status === 'GOING') {
+        await cancelRsvp(event.id)
+        setEvent(await getEvent(event.id))
+      } else {
+        const updated = await rsvpEvent(event.id)
+        setEvent(updated)
+      }
     } catch {
       setActionError('Could not update RSVP. Please try again.')
     } finally {

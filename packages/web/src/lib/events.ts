@@ -26,8 +26,8 @@ export function rsvpEvent(eventId: number) {
   return api.post<EventItem>(`/events/${eventId}/rsvp`)
 }
 
-export function cancelRsvp(eventId: number) {
-  return api.delete<EventItem>(`/events/${eventId}/rsvp`)
+export async function cancelRsvp(eventId: number) {
+  await api.delete<void>(`/events/${eventId}/rsvp`)
 }
 
 export function cancelEvent(eventId: number, reason?: string) {

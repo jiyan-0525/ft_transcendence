@@ -114,4 +114,38 @@ describe('EventDetailPage', () => {
     expect(await screen.findByText('bob')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel event' })).toBeInTheDocument()
   })
+
+  it('reloads event after cancelling RSVP (204 empty response)', async () => {
+    vi.mocked(eventsApi.getEvent)
+      .mockResolvedValueOnce({
+        ...sampleEvent,
+        my_rsvp_status: 'GOING',
+        confirmed_count: 6,
+        can_rsvp: false,
+      })
+      .mockResolvedValueOnce({
+        ...sampleEvent,
+        my_rsvp_status: null,
+        confirmed_count: 5,
+        can_rsvp: true,
+      })
+    vi.mocked(eventsApi.cancelRsvp).mockResolvedValue(undefined)
+
+    render(
+      <MemoryRouter initialEntries={['/events/1']}>
+        <Routes>
+          <Route path="/events/:id" element={<EventDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Heilbronn Tech Meetup')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Going' }))
+
+    await waitFor(() => {
+      expect(eventsApi.cancelRsvp).toHaveBeenCalledWith(1)
+    })
+    expect(await screen.findByRole('button', { name: 'RSVP' })).toBeInTheDocument()
+    expect(screen.getByText('Heilbronn Tech Meetup')).toBeInTheDocument()
+  })
 })
