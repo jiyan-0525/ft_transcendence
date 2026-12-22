@@ -585,6 +585,35 @@ no self-notifications and no repeated notices for repeated actions:
 | `community_owner_transferred` | the new owner | ownership is handed to them |
 | `community_archived` | every other active member | the owner archives the community |
 
+### Settings
+
+A user can turn off single notification kinds. Every kind is on by default.
+While a kind is off, `notify()` creates no notification of that kind for the
+user, so no `notification:new` frame is pushed either. Notifications that
+already exist are not touched.
+
+`GET /api/notifications/settings` returns `200` with every kind and whether it is on:
+
+```json
+{ "friend_requested": true, "friend_accepted": true, "post_commented": true,
+  "post_liked": false, "article_commented": true, "event_updated": true,
+  "event_cancelled": true, "event_removed": true }
+```
+
+`PATCH /api/notifications/settings` takes only the kinds to change, for example
+`{ "post_liked": false }`, and returns `200` with the full new state in the same
+shape as `GET`. Sending a kind that is already in the requested state is not an error.
+
+| Status | When |
+|---|---|
+| `401 UNAUTHENTICATED` | No session |
+| `403 FORBIDDEN` | Untrusted `Origin` (`PATCH` only) |
+| `422 INVALID_PAYLOAD` | Unknown kind or a value that is not a boolean. Nothing is changed, not even the valid kinds in the same request |
+
+**Adding a new kind:** add it to `NOTIFICATION_KINDS` in
+`packages/server/app/notifications.py`. Until it is listed there, the kind is
+still delivered but users cannot turn it off and `GET` does not return it.
+
 ---
 
 ## 12. Search and media
@@ -605,13 +634,26 @@ per request; a URL alone is not authorisation.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/admin/users` | List/search users (Admin, Moderator) |
-| `PATCH` | `/api/admin/users/:id/role` | Assign `USER`, `MODERATOR` or `ADMIN` (Admin only) |
-| `DELETE` | `/api/admin/users/:id` | Disable or delete an account (Admin only) |
-| `GET` | `/api/admin/content` | Moderation queue (Admin, Moderator) |
-| `POST` | `/api/admin/content/:id/hide` | Hide content (Admin, Moderator) |
+| `GET` | `/api/admin/users` | Search users including email (ADMIN only); q, offset, limit |
+| `GET` | `/api/admin/users/{id}` | Account detail (ADMIN only) |
+| `PATCH` | `/api/admin/users/{id}` | Edit allowed profile fields, request verified email change, role/status or avatar reset; administrator password required |
+| `DELETE` | `/api/admin/users/{id}` | Logical deletion with retained history; administrator password required |
+| `POST` | `/api/admin/users/{id}/revoke-sessions` | Revoke sessions and unused account tokens (ADMIN only) |
+| `GET` | `/api/admin/audit` | Recent successful administrative actions (ADMIN only) |
+| `GET` | `/api/admin/content` | Filtered/paginated moderation content (ADMIN, MODERATOR) |
+| `GET` | `/api/admin/content/{kind}/{content_id}/media/{media_id}` | Staff-only preview of an image attached to the specified content |
 
-Regular users receive `403` for every admin route.
+Content removal reuses the existing post/comment/article/listing DELETE routes.
+Moderating an upcoming event uses `POST /api/events/{id}/cancel` with a reason;
+it does not grant organizer editing or participant-management powers. There is no
+separate `/role` or `/content/:id/hide` endpoint.
+
+Authenticated USER requests receive 403; unauthenticated requests receive 401.
+MODERATOR can enter the content panel but cannot fetch user emails or manage
+accounts/roles/sessions. Staff roles never grant private-chat access or community
+ownership. Admin email edits require confirmation at the new address. See
+[administration completion](handoff/admin-completion.md) for request fields,
+logical-deletion retention, concurrency rules and the complete permission matrix.
 
 ---
 

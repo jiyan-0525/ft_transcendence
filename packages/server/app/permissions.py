@@ -60,3 +60,10 @@ def owns_live_community(db: Session, community_id: int, user_id: int) -> bool:
             Community.archived_at.is_(None),
         )
     ) is not None
+
+
+def audit_content_removal(db, user, owner_id, kind, resource_id):
+    if user.role in ('ADMIN', 'MODERATOR'):
+        from app.models import AdminAudit
+        db.add(AdminAudit(actor_id=user.id, target_id=owner_id, action='content_removed',
+            changes={'type': kind, 'resource_id': resource_id}))

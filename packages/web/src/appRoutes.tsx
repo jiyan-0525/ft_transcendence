@@ -1,6 +1,9 @@
 import AccountActionPage from './pages/AccountActionPage'
 import SettingsPage from './pages/SettingsPage'
+import SearchPage from './pages/SearchPage'
 import AdminPage from './pages/AdminPage'
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage'
+import TermsOfServicePage from './pages/TermsOfServicePage'
 import MessagesPage from './pages/MessagesPage'
 import NotificationsPage from './pages/NotificationsPage'
 import type { RouteObject } from 'react-router-dom'
@@ -20,7 +23,7 @@ import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import PlaceholderPage from './pages/PlaceholderPage'
 import RegisterPage from './pages/RegisterPage'
-import RequireAdmin from './routes/RequireAdmin'
+import RequireStaff from './routes/RequireStaff'
 import RequireAuth from './routes/RequireAuth'
 import RequireGuest from './routes/RequireGuest'
 
@@ -161,9 +164,10 @@ export const routes: RouteObject[] = [
       { path: 'notifications', element: <RequireAuth><NotificationsPage /></RequireAuth> },
       {
         path: 'search',
-        element: planned(
-          'Search',
-          'Search users and published content with filters and pagination.',
+        element: (
+          <RequireAuth>
+            <SearchPage />
+          </RequireAuth>
         ),
       },
       {
@@ -176,11 +180,11 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'legal/privacy',
-        element: planned('Privacy Policy', 'Product-specific privacy policy.'),
+        element: <PrivacyPolicyPage />,
       },
       {
         path: 'legal/terms',
-        element: planned('Terms of Service', 'Product-specific terms of service.'),
+        element: <TermsOfServicePage />,
       },
       {
          path: 'legal/cookies',
@@ -189,9 +193,9 @@ export const routes: RouteObject[] = [
       {
         path: 'admin',
         element: (
-          <RequireAdmin>
+          <RequireStaff>
             <AdminPage />
-          </RequireAdmin>
+          </RequireStaff>
         ),
       },
 
