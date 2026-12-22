@@ -1,7 +1,7 @@
 """add communities and community members
 
 Revision ID: aa44a5844062
-Revises: d123be60aba7
+Revises: 0fe1fb2e5609
 Create Date: 2026-12-19 13:13:58.043556
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'aa44a5844062'
-down_revision: Union[str, Sequence[str], None] = 'd123be60aba7'
+down_revision: Union[str, Sequence[str], None] = '0fe1fb2e5609'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
