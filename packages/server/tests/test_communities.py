@@ -1110,3 +1110,95 @@ def test_notification_failure_rolls_back_the_change(auth, account, action, monke
         "archive": "community_archived",
     }[action]
     assert db.scalar(select(func.count()).select_from(Notification).where(Notification.kind == kind)) == 0
+
+# --- Logical account deletion (admin) -------------------------------------
+
+
+def delete_account(admin, password, user_id):
+    response = admin.request("DELETE", f"/api/admin/users/{user_id}", json={"current_password": password})
+    assert response.status_code == 204, response.text
+
+
+def test_deleting_the_owner_passes_the_community_to_the_oldest_member(auth, account):
+    from tests.test_admin import promote
+
+    admin, db = auth
+    admin_id = sign_in(admin, account)["id"]
+    promote(db, admin_id)
+    with (
+        TestClient(app, base_url="https://testserver") as owner,
+        TestClient(app, base_url="https://testserver") as first,
+        TestClient(app, base_url="https://testserver") as second,
+    ):
+        owner_id = sign_in(owner, other_account(account))["id"]
+        first_id = sign_in(first, other_account(account))["id"]
+        sign_in(second, other_account(account))
+        slug = create_community(owner)["slug"]
+        assert first.post(f"/api/communities/{slug}/join").status_code == 200
+        assert second.post(f"/api/communities/{slug}/join").status_code == 200
+
+        delete_account(admin, account["password"], owner_id)
+
+        body = first.get(f"/api/communities/{slug}").json()
+        assert body["owner_id"] == first_id
+        assert body["viewer_role"] == "OWNER"
+        assert body["member_count"] == 2
+        db.expire_all()
+        old = db.scalar(select(CommunityMember).where(CommunityMember.user_id == owner_id))
+        assert (old.role, old.status) == ("MEMBER", "LEFT")
+        notices = [n for n in first.get("/api/notifications").json() if n["kind"] == "community_owner_transferred"]
+        assert len(notices) == 1 and notices[0]["resource_id"] == body["id"]
+        # The new owner has full powers: the old owner is no longer a member.
+        assert first.delete(f"/api/communities/{slug}/members/{owner_id}").status_code == 404
+
+
+def test_deleting_a_sole_owner_archives_the_community(auth, account):
+    from tests.test_admin import promote
+
+    admin, db = auth
+    admin_id = sign_in(admin, account)["id"]
+    promote(db, admin_id)
+    with TestClient(app, base_url="https://testserver") as owner:
+        owner_id = sign_in(owner, other_account(account))["id"]
+        community = create_community(owner)
+
+        delete_account(admin, account["password"], owner_id)
+
+        assert admin.get(f"/api/communities/{community['slug']}").status_code == 404
+        db.expire_all()
+        row = db.get(Community, community["id"])
+        assert row.archived_at is not None and row.owner_id == owner_id
+
+
+def test_deleting_a_member_removes_them_from_count_and_roster(auth, account):
+    from tests.test_admin import promote
+
+    admin, db = auth
+    admin_id = sign_in(admin, account)["id"]
+    promote(db, admin_id)
+    with (
+        TestClient(app, base_url="https://testserver") as owner,
+        TestClient(app, base_url="https://testserver") as member,
+    ):
+        sign_in(owner, other_account(account))
+        member_id = sign_in(member, other_account(account))["id"]
+        slug = create_community(owner)["slug"]
+        assert member.post(f"/api/communities/{slug}/join").status_code == 200
+
+        delete_account(admin, account["password"], member_id)
+
+        assert owner.get(f"/api/communities/{slug}").json()["member_count"] == 1
+        roster = owner.get(f"/api/communities/{slug}/members").json()
+        assert member_id not in [m["user_id"] for m in roster["items"]]
+        assert roster["total"] == 1
+
+
+def test_community_notification_kinds_can_be_muted(auth, account):
+    client, _ = auth
+    sign_in(client, account)
+    settings = client.get("/api/notifications/settings").json()
+    for kind in ("community_joined", "community_removed", "community_owner_transferred", "community_archived"):
+        assert settings[kind] is True
+    response = client.patch("/api/notifications/settings", json={"community_joined": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["community_joined"] is False

@@ -24,6 +24,10 @@ NOTIFICATION_KINDS = (
     'event_updated',
     'event_cancelled',
     'event_removed',
+    'community_joined',
+    'community_removed',
+    'community_owner_transferred',
+    'community_archived',
 )
 
 
