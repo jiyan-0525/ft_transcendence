@@ -40,7 +40,7 @@ const mockCommunity = {
 describe('FeedPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    useAuthStore.setState({ status: 'anonymous', user: null })
+    useAuthStore.setState({ status: 'guest', user: null })
     vi.mocked(api.get).mockResolvedValue([])
   })
 
