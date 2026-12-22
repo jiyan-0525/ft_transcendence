@@ -12,6 +12,8 @@ import AuthLayout from './components/layout/AuthLayout'
 import DesignSystemPage from './pages/DesignSystemPage'
 import ArticlePage from './pages/ArticlePage'
 import BlogPage from './pages/BlogPage'
+import EventDetailPage from './pages/EventDetailPage'
+import EventsPage from './pages/EventsPage'
 import FeedPage from './pages/FeedPage'
 import ProfilePage from './pages/ProfilePage'
 import ProfileEditPage from './pages/ProfileEditPage'
@@ -120,14 +122,19 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'events',
-        element: planned(
-          'Events',
-          'Create events, register, cancel and receive updates.',
+        element: (
+          <RequireAuth>
+            <EventsPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'events/:id',
-        element: planned('Event', 'Event details, capacity and participation.'),
+        element: (
+          <RequireAuth>
+            <EventDetailPage />
+          </RequireAuth>
+        ),
       },
       {
         path: 'marketplace',
