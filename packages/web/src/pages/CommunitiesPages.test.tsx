@@ -101,7 +101,10 @@ describe('CommunityDetailPage', () => {
   })
 
   it('renders community details and members', async () => {
-    vi.mocked(communitiesApi.getCommunity).mockResolvedValue(sampleCommunity)
+    vi.mocked(communitiesApi.getCommunity).mockResolvedValue({
+      ...sampleCommunity,
+      viewer_role: 'MEMBER',
+    })
     vi.mocked(communitiesApi.listCommunityMembers).mockResolvedValue({
       items: [
         {
@@ -130,5 +133,25 @@ describe('CommunityDetailPage', () => {
     expect(await screen.findByText('Heilbronn Climbers')).toBeInTheDocument()
     expect(screen.getByText('alex')).toBeInTheDocument()
     expect(screen.getByText('OWNER')).toBeInTheDocument()
+  })
+
+  it('loads non-member community without failing on 403 roster', async () => {
+    vi.mocked(communitiesApi.getCommunity).mockResolvedValue({
+      ...sampleCommunity,
+      viewer_role: null,
+    })
+    vi.mocked(communitiesApi.listCommunityMembers).mockRejectedValue(new Error('403 Forbidden'))
+
+    render(
+      <MemoryRouter initialEntries={['/communities/heilbronn-climbers']}>
+        <Routes>
+          <Route path="/communities/:slug" element={<CommunityDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Heilbronn Climbers')).toBeInTheDocument()
+    expect(screen.getByText('Join to see members')).toBeInTheDocument()
+    expect(communitiesApi.listCommunityMembers).not.toHaveBeenCalled()
   })
 })

@@ -9,6 +9,12 @@ import {
 import type { Community, CommunityMember } from '@/types/communities'
 import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@/components/ui'
 
+async function loadCommunity(slug: string) {
+  const detail = await getCommunity(slug)
+  const members = detail.viewer_role ? (await listCommunityMembers(slug)).items : []
+  return { detail, members }
+}
+
 export default function CommunityDetailPage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const [community, setCommunity] = useState<Community | null>(null)
@@ -28,11 +34,11 @@ export default function CommunityDetailPage() {
     setLoading(true)
     setError('')
 
-    Promise.all([getCommunity(slug), listCommunityMembers(slug)])
-      .then(([detail, memberPage]) => {
+    loadCommunity(slug)
+      .then(({ detail, members: memberItems }) => {
         if (!active) return
         setCommunity(detail)
-        setMembers(memberPage.items)
+        setMembers(memberItems)
       })
       .catch(() => {
         if (active) setError('Could not load community.')
@@ -56,12 +62,9 @@ export default function CommunityDetailPage() {
       } else {
         await joinCommunity(community.slug)
       }
-      const [detail, memberPage] = await Promise.all([
-        getCommunity(community.slug),
-        listCommunityMembers(community.slug),
-      ])
+      const { detail, members: memberItems } = await loadCommunity(community.slug)
       setCommunity(detail)
-      setMembers(memberPage.items)
+      setMembers(memberItems)
     } catch {
       setActionError('Could not update community membership. Please try again.')
     } finally {
@@ -126,7 +129,12 @@ export default function CommunityDetailPage() {
           <CardTitle>Members</CardTitle>
         </CardHeader>
         <CardContent>
-          {members.length === 0 ? (
+          {!isJoined ? (
+            <EmptyState
+              title="Join to see members"
+              description="Join this community to view its members list."
+            />
+          ) : members.length === 0 ? (
             <EmptyState title="No members yet" description="Be the first to join this community." />
           ) : (
             <ul className="divide-y divide-line">
