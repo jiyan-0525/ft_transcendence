@@ -381,6 +381,48 @@ def transfer_ownership(
     return fetch_response(db, user.id, community.id)
 
 
+def release_deleted_account(db: DbSession, user_id: int, actor_id: int) -> None:
+    """Logical account deletion: end the user's memberships.
+
+    An owned community passes to its longest-standing active member. With no
+    such member it is archived, and the OWNER row stays (an OWNER must be ACTIVE).
+    """
+    community_ids = select(CommunityMember.community_id).where(
+        CommunityMember.user_id == user_id, CommunityMember.status == "ACTIVE",
+    )
+    communities = db.scalars(
+        select(Community).where(Community.id.in_(community_ids))
+        .order_by(Community.id).with_for_update()
+    ).all()
+    for community in communities:
+        membership = active_membership(db, community.id, user_id)
+        if membership is None:
+            continue  # changed before we got the lock
+        if membership.role == "OWNER":
+            successor = db.scalar(
+                select(CommunityMember)
+                .join(User, User.id == CommunityMember.user_id)
+                .where(
+                    CommunityMember.community_id == community.id,
+                    CommunityMember.status == "ACTIVE",
+                    CommunityMember.user_id != user_id,
+                    User.is_active.is_(True),
+                )
+                .order_by(CommunityMember.joined_at, CommunityMember.id)
+                .limit(1)
+            )
+            if successor is None:
+                if community.archived_at is None:
+                    community.archived_at = func.now()
+                continue
+            membership.role = "MEMBER"
+            db.flush()  # free the single owner slot first
+            successor.role = "OWNER"
+            community.owner_id = successor.user_id
+            notify(db, successor.user_id, actor_id, "community_owner_transferred", community.id)
+        membership.status = "LEFT"
+
+
 class PostPage(BaseModel):
     items: list[PostResponse]
     total: int
