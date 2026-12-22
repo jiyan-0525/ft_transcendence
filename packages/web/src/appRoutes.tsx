@@ -2,6 +2,7 @@ import AccountActionPage from './pages/AccountActionPage'
 import SettingsPage from './pages/SettingsPage'
 import SearchPage from './pages/SearchPage'
 import AdminPage from './pages/AdminPage'
+import CookiePolicyPage from './pages/CookiePolicyPage'
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage'
 import TermsOfServicePage from './pages/TermsOfServicePage'
 import MessagesPage from './pages/MessagesPage'
@@ -187,8 +188,8 @@ export const routes: RouteObject[] = [
         element: <TermsOfServicePage />,
       },
       {
-         path: 'legal/cookies',
-        element: planned('Cookie Policy', 'How we use cookies.'),
+        path: 'legal/cookies',
+        element: <CookiePolicyPage />,
       },
       {
         path: 'admin',
