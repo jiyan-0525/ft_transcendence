@@ -88,14 +88,14 @@ export default function CommunitiesPage() {
         <CardContent>
           <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
             <Input
-              aria-label="Community name"
+              label="Community name"
               placeholder="Community name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
             />
             <Textarea
-              aria-label="Community description"
+              label="Community description"
               placeholder="What is this community about?"
               rows={2}
               value={description}

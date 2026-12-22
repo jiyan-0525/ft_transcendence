@@ -35,12 +35,13 @@ describe('CommunitiesPage', () => {
 
   it('lists communities and joins one', async () => {
     vi.mocked(communitiesApi.listCommunities)
-      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20 })
+      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
       .mockResolvedValueOnce({
         items: [{ ...sampleCommunity, viewer_role: 'MEMBER', member_count: 11 }],
         total: 1,
         page: 1,
         limit: 20,
+        has_more: false,
       })
     vi.mocked(communitiesApi.joinCommunity).mockResolvedValue({
       ...sampleCommunity,
@@ -65,8 +66,8 @@ describe('CommunitiesPage', () => {
 
   it('creates a new community', async () => {
     vi.mocked(communitiesApi.listCommunities)
-      .mockResolvedValueOnce({ items: [], total: 0, page: 1, limit: 20 })
-      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20 })
+      .mockResolvedValueOnce({ items: [], total: 0, page: 1, limit: 20, has_more: false })
+      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
     vi.mocked(communitiesApi.createCommunity).mockResolvedValue(sampleCommunity)
 
     render(
@@ -105,7 +106,9 @@ describe('CommunityDetailPage', () => {
       items: [
         {
           user_id: 2,
+          public_id: 'u2',
           username: 'alex',
+          avatar_url: null,
           role: 'OWNER',
           joined_at: '2026-01-01T00:00:00Z',
         },
@@ -113,6 +116,7 @@ describe('CommunityDetailPage', () => {
       total: 1,
       page: 1,
       limit: 20,
+      has_more: false,
     })
 
     render(
