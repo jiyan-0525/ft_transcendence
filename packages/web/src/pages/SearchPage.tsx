@@ -115,7 +115,7 @@ export default function SearchPage() {
     if (next.type !== undefined) {
       params.set('type', next.type)
       if (next.type !== 'listings') params.delete('category')
-      if (next.type !== 'listings' && next.type !== 'events') params.delete('status')
+      if (next.type !== type) params.delete('status')
     }
     if (next.sort !== undefined) params.set('sort', next.sort)
     if (next.category !== undefined) {

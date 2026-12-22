@@ -68,10 +68,10 @@ it('filters by type and sort order', async () => {
   await waitFor(() => expect(get).toHaveBeenLastCalledWith('/search?type=events&sort=oldest&status=SCHEDULED&limit=20&offset=0'))
 
   fireEvent.click(screen.getByRole('tab', { name: 'Marketplace' }))
-  await waitFor(() => expect(get).toHaveBeenLastCalledWith('/search?type=listings&sort=oldest&status=SCHEDULED&limit=20&offset=0'))
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith('/search?type=listings&sort=oldest&limit=20&offset=0'))
 
   fireEvent.change(screen.getByLabelText('Filter by category'), { target: { value: 'books' } })
-  await waitFor(() => expect(get).toHaveBeenLastCalledWith('/search?type=listings&sort=oldest&category=books&status=SCHEDULED&limit=20&offset=0'))
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith('/search?type=listings&sort=oldest&category=books&limit=20&offset=0'))
 })
 
 it('paginates with Next and Previous buttons', async () => {
