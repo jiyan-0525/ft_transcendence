@@ -64,12 +64,13 @@ describe('FeedPage', () => {
       user: { id: 1, username: 'alice', email: 'alice@example.com', role: 'USER' } as never,
     })
     vi.mocked(communitiesApi.listCommunities)
-      .mockResolvedValueOnce({ items: [mockCommunity], total: 1, page: 1, limit: 3 })
+      .mockResolvedValueOnce({ items: [mockCommunity], total: 1, page: 1, limit: 3, has_more: false })
       .mockResolvedValueOnce({
         items: [{ ...mockCommunity, viewer_role: 'MEMBER', member_count: 11 }],
         total: 1,
         page: 1,
         limit: 3,
+        has_more: false,
       })
     vi.mocked(communitiesApi.joinCommunity).mockResolvedValue({
       ...mockCommunity,
@@ -98,6 +99,7 @@ describe('FeedPage', () => {
       total: 1,
       page: 1,
       limit: 3,
+      has_more: false,
     })
     vi.mocked(communitiesApi.joinCommunity).mockRejectedValueOnce(new Error('Network error'))
 
