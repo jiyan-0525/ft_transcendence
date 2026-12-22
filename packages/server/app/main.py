@@ -27,7 +27,6 @@ from app.profiles import router as profiles_router
 from app.marketplace import router as marketplace_router
 from app.events import router as events_router
 from app.oauth import router as oauth_router
-from app.communities import router as communities_router
 from app.search import router as search_router
 
 
@@ -62,7 +61,6 @@ app.include_router(profiles_router)
 app.include_router(marketplace_router)
 app.include_router(events_router)
 app.include_router(oauth_router)
-app.include_router(communities_router)
 app.include_router(search_router)
 
 

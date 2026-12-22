@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.auth import DbSession, get_current_user, require_trusted_origin
 from app.models import Article, Comment, Post, User
-from app.permissions import audit_content_removal, owns_live_community, require_community_writer, require_role
+from app.permissions import audit_content_removal, require_role
 from app.posts import find_readable_post
 from app.notifications import notify
 
@@ -79,9 +79,7 @@ def list_comments(
 
 @router.post("/posts/{post_id}/comments", status_code=201, dependencies=[Depends(require_trusted_origin)])
 def create_comment(post_id: ResourceId, body: CommentInput, db: DbSession, user: CurrentUser) -> CommentResponse:
-    post = find_readable_post(db, post_id, user.id)
-    if post.community_id is not None:
-        require_community_writer(db, post.community_id, user)
+    find_readable_post(db, post_id, user.id)
     comment = Comment(post_id=post_id, author_id=user.id, body=body.body)
     db.add(comment)
     db.flush()
@@ -121,12 +119,7 @@ def delete_comment(comment_id: ResourceId, db: DbSession, user: CurrentUser) -> 
     comment = db.get(Comment, comment_id)
     if comment is None:
         raise HTTPException(404, "Comment not found.")
-    post = db.get(Post, comment.post_id) if comment.post_id is not None else None
-    owns_community = (
-        post is not None and post.community_id is not None
-        and owns_live_community(db, post.community_id, user.id)
-    )
-    if user.id != comment.author_id and not owns_community:
+    if user.id != comment.author_id:
         require_role(user, "MODERATOR", "ADMIN")
     if user.role not in ("MODERATOR", "ADMIN"):
         if comment.article_id is not None:

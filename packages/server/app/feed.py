@@ -172,8 +172,7 @@ def timeline(
 
     branches = []
     if content_type in ("all", "post"):
-        branches.append(branch(Post, 0, Post.created_at, Post.author_id,
-                               and_(post_read_condition(viewer_id), Post.community_id.is_(None))))
+        branches.append(branch(Post, 0, Post.created_at, Post.author_id, post_read_condition(viewer_id)))
     if content_type in ("all", "share", "article", "event"):
         condition = share_visible(viewer_id)
         if content_type == "article":
