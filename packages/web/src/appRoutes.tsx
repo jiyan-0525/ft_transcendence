@@ -13,6 +13,8 @@ import AuthLayout from './components/layout/AuthLayout'
 import DesignSystemPage from './pages/DesignSystemPage'
 import ArticlePage from './pages/ArticlePage'
 import BlogPage from './pages/BlogPage'
+import CommunitiesPage from './pages/CommunitiesPage'
+import CommunityDetailPage from './pages/CommunityDetailPage'
 import FeedPage from './pages/FeedPage'
 import ProfilePage from './pages/ProfilePage'
 import ProfileEditPage from './pages/ProfileEditPage'
@@ -91,16 +93,18 @@ export const routes: RouteObject[] = [
       { path: 'messages/:conversationId', element: <RequireAuth><MessagesPage /></RequireAuth> },
       {
         path: 'communities',
-        element: planned(
-          'Communities',
-          'Create communities, join them and manage members.',
+        element: (
+          <RequireAuth>
+            <CommunitiesPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'communities/:slug',
-        element: planned(
-          'Community',
-          'Membership, roles and community posts.',
+        element: (
+          <RequireAuth>
+            <CommunityDetailPage />
+          </RequireAuth>
         ),
       },
       {
