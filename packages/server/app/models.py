@@ -132,11 +132,16 @@ class OAuthState(Base):
 
 class Post(Base):
     __tablename__ = "posts"
-    __table_args__ = (Index("ix_posts_created_at_id", "created_at", "id"),)
+    __table_args__ = (Index("ix_posts_created_at_id", "created_at", "id"),
+        Index("ix_posts_community_created_at_id", "community_id", "created_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     media_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", name="fk_posts_media_id", ondelete="RESTRICT"), index=True)
+    community_id: Mapped[int | None] = mapped_column(
+        ForeignKey("communities.id", name="fk_posts_community_id", ondelete="RESTRICT")
+    )
     image_path: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str] = mapped_column(String(2000))
     created_at: Mapped[datetime] = mapped_column(
@@ -568,4 +573,68 @@ class EventParticipant(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+    
+class Community(Base):
+    __tablename__ = "communities"
+    __table_args__ = (
+        CheckConstraint("visibility = 'PUBLIC'", name="ck_communities_visibility"),
+        Index("ix_communities_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Kept in step with the CommunityMember row that has role OWNER.
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
+    )
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(String(2000), server_default="")
+    visibility: Mapped[str] = mapped_column(String(16), server_default="PUBLIC")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    # Soft delete: archived communities are hidden but their data is kept.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CommunityMember(Base):
+    __tablename__ = "community_members"
+    __table_args__ = (
+        UniqueConstraint("community_id", "user_id", name="uq_community_members_pair"),
+        CheckConstraint("role IN ('OWNER', 'MEMBER')", name="ck_community_members_role"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'LEFT', 'REMOVED')", name="ck_community_members_status"
+        ),
+        # An owner is always an active member.
+        CheckConstraint(
+            "role <> 'OWNER' OR status = 'ACTIVE'", name="ck_community_members_owner_active"
+        ),
+        # At most one owner per community.
+        Index(
+            "uq_community_members_one_owner",
+            "community_id",
+            unique=True,
+            postgresql_where=text("role = 'OWNER'"),
+        ),
+        Index("ix_community_members_community_status", "community_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    community_id: Mapped[int] = mapped_column(
+        ForeignKey("communities.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), server_default="MEMBER")
+    status: Mapped[str] = mapped_column(String(16), server_default="ACTIVE")
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
