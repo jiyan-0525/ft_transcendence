@@ -37,3 +37,6 @@ def logically_delete(db, target, actor):
             db.execute(update(EventParticipant).where(EventParticipant.event_id == event.id,
                 EventParticipant.user_id == target.id, EventParticipant.status == 'GOING')
                 .values(status='CANCELLED', updated_at=now))
+    # Communities keep a usable owner (contract section 2).
+    from app.communities import release_deleted_account
+    release_deleted_account(db, target.id, actor.id)

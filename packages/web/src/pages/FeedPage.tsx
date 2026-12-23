@@ -3,6 +3,7 @@ import { Link, useInRouterContext } from 'react-router-dom'
 import { uploadImage } from '@/lib/media'
 import { api } from '@/lib/api'
 import { useMocks } from '@/lib/auth'
+import * as communitiesApi from '@/lib/communities'
 import * as mockCommunities from '@/lib/mock/communities'
 import type { Community } from '@/types/communities'
 import { PostComments } from '@/components/feed/PostComments'
@@ -128,6 +129,7 @@ export default function FeedPage() {
   const [joinedCommunities, setJoinedCommunities] = useState<Record<string, boolean>>({})
   const [suggestedCommunities, setSuggestedCommunities] = useState<Community[] | null>(null)
   const [busyCommunity, setBusyCommunity] = useState<string | null>(null)
+  const [communityError, setCommunityError] = useState('')
   const status = useAuthStatus()
   const canPost = status === 'authenticated' && !useMocks
   const [posts, setPosts] = useState<Post[]>([])
@@ -167,14 +169,15 @@ export default function FeedPage() {
   }, [canPost])
 
   useEffect(() => {
-    if (!useMocks || status !== 'authenticated') {
+    if (status !== 'authenticated') {
       setSuggestedCommunities(null)
       return
     }
+    const client = useMocks ? mockCommunities : communitiesApi
     let active = true
-    void mockCommunities.listCommunities({ limit: 3 })
+    void client.listCommunities({ limit: 3 })
       .then((page) => {
-        if (active) setSuggestedCommunities(page.items)
+        if (active) setSuggestedCommunities(Array.isArray(page?.items) ? page.items : null)
       })
       .catch(() => {
         if (active) setSuggestedCommunities(null)
@@ -186,15 +189,21 @@ export default function FeedPage() {
 
   async function toggleSuggestedCommunity(community: Community) {
     if (busyCommunity !== null || community.viewer_role === 'OWNER') return
+    const client = useMocks ? mockCommunities : communitiesApi
     setBusyCommunity(community.slug)
+    setCommunityError('')
     try {
       if (community.viewer_role === 'MEMBER') {
-        await mockCommunities.leaveCommunity(community.slug)
+        await client.leaveCommunity(community.slug)
       } else {
-        await mockCommunities.joinCommunity(community.slug)
+        await client.joinCommunity(community.slug)
       }
-      const refreshed = await mockCommunities.listCommunities({ limit: 3 })
-      setSuggestedCommunities(refreshed.items)
+      const refreshed = await client.listCommunities({ limit: 3 })
+      if (Array.isArray(refreshed?.items)) {
+        setSuggestedCommunities(refreshed.items)
+      }
+    } catch {
+      setCommunityError('Could not update community membership. Please try again.')
     } finally {
       setBusyCommunity(null)
     }
@@ -494,6 +503,11 @@ export default function FeedPage() {
                       )
                     })}
               </ul>
+              {communityError && (
+                <p role="alert" className="mt-3 text-xs text-danger">
+                  {communityError}
+                </p>
+              )}
               <SidebarLink
                 to="/communities"
                 className="mt-5 flex items-center justify-between text-sm font-semibold text-brand transition-colors hover:text-brand-strong"

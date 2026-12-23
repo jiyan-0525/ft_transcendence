@@ -2,6 +2,7 @@ import AccountActionPage from './pages/AccountActionPage'
 import SettingsPage from './pages/SettingsPage'
 import SearchPage from './pages/SearchPage'
 import AdminPage from './pages/AdminPage'
+import CookiePolicyPage from './pages/CookiePolicyPage'
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage'
 import TermsOfServicePage from './pages/TermsOfServicePage'
 import MessagesPage from './pages/MessagesPage'
@@ -12,6 +13,8 @@ import AuthLayout from './components/layout/AuthLayout'
 import DesignSystemPage from './pages/DesignSystemPage'
 import ArticlePage from './pages/ArticlePage'
 import BlogPage from './pages/BlogPage'
+import CommunitiesPage from './pages/CommunitiesPage'
+import CommunityDetailPage from './pages/CommunityDetailPage'
 import EventDetailPage from './pages/EventDetailPage'
 import EventsPage from './pages/EventsPage'
 import FeedPage from './pages/FeedPage'
@@ -23,15 +26,10 @@ import ListingEditorPage from './pages/ListingEditorPage'
 import MarketplacePage from './pages/MarketplacePage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
-import PlaceholderPage from './pages/PlaceholderPage'
 import RegisterPage from './pages/RegisterPage'
 import RequireStaff from './routes/RequireStaff'
 import RequireAuth from './routes/RequireAuth'
 import RequireGuest from './routes/RequireGuest'
-
-function planned(title: string, description: string) {
-  return <PlaceholderPage title={title} description={description} />
-}
 
 /**
  * Route table from Social_Network.pdf §"Pages to build".
@@ -92,16 +90,18 @@ export const routes: RouteObject[] = [
       { path: 'messages/:conversationId', element: <RequireAuth><MessagesPage /></RequireAuth> },
       {
         path: 'communities',
-        element: planned(
-          'Communities',
-          'Create communities, join them and manage members.',
+        element: (
+          <RequireAuth>
+            <CommunitiesPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'communities/:slug',
-        element: planned(
-          'Community',
-          'Membership, roles and community posts.',
+        element: (
+          <RequireAuth>
+            <CommunityDetailPage />
+          </RequireAuth>
         ),
       },
       {
@@ -194,8 +194,8 @@ export const routes: RouteObject[] = [
         element: <TermsOfServicePage />,
       },
       {
-         path: 'legal/cookies',
-        element: planned('Cookie Policy', 'How we use cookies.'),
+        path: 'legal/cookies',
+        element: <CookiePolicyPage />,
       },
       {
         path: 'admin',
