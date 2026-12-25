@@ -8,6 +8,8 @@ import {
 } from '@/lib/communities'
 import type { Community, CommunityMember } from '@/types/communities'
 import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@/components/ui'
+import { CommunityPosts } from '@/components/communities/CommunityPosts'
+import { useAuthStore } from '@/stores/auth'
 
 async function loadCommunity(slug: string) {
   const detail = await getCommunity(slug)
@@ -17,6 +19,7 @@ async function loadCommunity(slug: string) {
 
 export default function CommunityDetailPage() {
   const { slug = '' } = useParams<{ slug: string }>()
+  const currentUser = useAuthStore((state) => state.user)
   const [community, setCommunity] = useState<Community | null>(null)
   const [members, setMembers] = useState<CommunityMember[]>([])
   const [loading, setLoading] = useState(true)
@@ -123,6 +126,13 @@ export default function CommunityDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      <CommunityPosts
+        key={`${community.slug}-${community.viewer_role ?? 'none'}`}
+        community={community}
+        currentUsername={currentUser?.username}
+        currentRole={currentUser?.role}
+      />
 
       <Card>
         <CardHeader>

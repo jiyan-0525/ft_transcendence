@@ -47,6 +47,7 @@ export type CommunityPost = {
   author_username: string
   body: string
   like_count?: number
+  comment_count?: number
   liked_by_me?: boolean
   author_avatar_url?: string | null
   media?: { id: number; url: string; content_type: string }[]

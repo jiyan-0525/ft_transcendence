@@ -12,6 +12,7 @@ vi.mock('@/lib/communities', () => ({
   leaveCommunity: vi.fn(),
   getCommunity: vi.fn(),
   listCommunityMembers: vi.fn(),
+  listCommunityPosts: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, has_more: false }),
 }))
 
 const sampleCommunity = {

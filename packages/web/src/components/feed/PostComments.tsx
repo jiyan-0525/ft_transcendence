@@ -6,12 +6,13 @@ type PostCommentsProps = {
   currentRole?: string
   commentCount?: number
   onCountChange?: (count: number) => void
+  canModerate?: boolean
 }
 
 export function PostComments({
-  postId, currentUsername, currentRole, commentCount = 0, onCountChange,
+  postId, currentUsername, currentRole, commentCount = 0, onCountChange, canModerate,
 }: PostCommentsProps) {
   return <CommentThread key={postId} resource="posts" targetId={postId}
     initialCount={commentCount} currentUsername={currentUsername} currentRole={currentRole}
-    onCountChange={onCountChange} />
+    onCountChange={onCountChange} canModerate={canModerate} />
 }
