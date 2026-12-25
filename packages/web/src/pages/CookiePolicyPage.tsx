@@ -23,8 +23,8 @@ export default function CookiePolicyPage() {
             It is essential for accessing friends-only feeds, direct messages, and account settings.
           </li>
           <li>
-            <strong>Security / CSRF protection:</strong> helps prevent unauthorized cross-site
-            requests while you are signed in.
+            <strong>OAuth sign-in state cookie:</strong> used only while signing in with GitHub,
+            then deleted.
           </li>
         </ul>
       </section>
