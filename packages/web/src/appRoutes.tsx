@@ -15,6 +15,8 @@ import ArticlePage from './pages/ArticlePage'
 import BlogPage from './pages/BlogPage'
 import CommunitiesPage from './pages/CommunitiesPage'
 import CommunityDetailPage from './pages/CommunityDetailPage'
+import EventDetailPage from './pages/EventDetailPage'
+import EventsPage from './pages/EventsPage'
 import FeedPage from './pages/FeedPage'
 import ProfilePage from './pages/ProfilePage'
 import ProfileEditPage from './pages/ProfileEditPage'
@@ -24,15 +26,10 @@ import ListingEditorPage from './pages/ListingEditorPage'
 import MarketplacePage from './pages/MarketplacePage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
-import PlaceholderPage from './pages/PlaceholderPage'
 import RegisterPage from './pages/RegisterPage'
 import RequireStaff from './routes/RequireStaff'
 import RequireAuth from './routes/RequireAuth'
 import RequireGuest from './routes/RequireGuest'
-
-function planned(title: string, description: string) {
-  return <PlaceholderPage title={title} description={description} />
-}
 
 /**
  * Route table from Social_Network.pdf §"Pages to build".
@@ -125,14 +122,19 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'events',
-        element: planned(
-          'Events',
-          'Create events, register, cancel and receive updates.',
+        element: (
+          <RequireAuth>
+            <EventsPage />
+          </RequireAuth>
         ),
       },
       {
         path: 'events/:id',
-        element: planned('Event', 'Event details, capacity and participation.'),
+        element: (
+          <RequireAuth>
+            <EventDetailPage />
+          </RequireAuth>
+        ),
       },
       {
         path: 'marketplace',
