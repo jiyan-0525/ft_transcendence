@@ -35,15 +35,7 @@ describe('CommunitiesPage', () => {
   })
 
   it('lists communities and joins one', async () => {
-    vi.mocked(communitiesApi.listCommunities)
-      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
-      .mockResolvedValueOnce({
-        items: [{ ...sampleCommunity, viewer_role: 'MEMBER', member_count: 11 }],
-        total: 1,
-        page: 1,
-        limit: 20,
-        has_more: false,
-      })
+    vi.mocked(communitiesApi.listCommunities).mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
     vi.mocked(communitiesApi.joinCommunity).mockResolvedValue({
       ...sampleCommunity,
       viewer_role: 'MEMBER',
