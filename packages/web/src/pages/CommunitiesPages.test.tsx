@@ -132,7 +132,7 @@ describe('CommunityDetailPage', () => {
     )
 
     expect(await screen.findByText('Heilbronn Climbers')).toBeInTheDocument()
-    expect(screen.getByText('alex')).toBeInTheDocument()
+    expect(await screen.findByText('alex')).toBeInTheDocument()
     expect(screen.getByText('OWNER')).toBeInTheDocument()
   })
 
