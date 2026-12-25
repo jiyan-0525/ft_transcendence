@@ -12,6 +12,7 @@ vi.mock('@/lib/communities', () => ({
   leaveCommunity: vi.fn(),
   getCommunity: vi.fn(),
   listCommunityMembers: vi.fn(),
+  listCommunityPosts: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 20, has_more: false }),
 }))
 
 const sampleCommunity = {
@@ -34,15 +35,7 @@ describe('CommunitiesPage', () => {
   })
 
   it('lists communities and joins one', async () => {
-    vi.mocked(communitiesApi.listCommunities)
-      .mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
-      .mockResolvedValueOnce({
-        items: [{ ...sampleCommunity, viewer_role: 'MEMBER', member_count: 11 }],
-        total: 1,
-        page: 1,
-        limit: 20,
-        has_more: false,
-      })
+    vi.mocked(communitiesApi.listCommunities).mockResolvedValueOnce({ items: [sampleCommunity], total: 1, page: 1, limit: 20, has_more: false })
     vi.mocked(communitiesApi.joinCommunity).mockResolvedValue({
       ...sampleCommunity,
       viewer_role: 'MEMBER',
@@ -131,7 +124,7 @@ describe('CommunityDetailPage', () => {
     )
 
     expect(await screen.findByText('Heilbronn Climbers')).toBeInTheDocument()
-    expect(screen.getByText('alex')).toBeInTheDocument()
+    expect(await screen.findByText('alex')).toBeInTheDocument()
     expect(screen.getByText('OWNER')).toBeInTheDocument()
   })
 

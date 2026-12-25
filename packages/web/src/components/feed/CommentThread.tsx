@@ -20,6 +20,8 @@ type Props = {
   currentRole?: string
   initiallyOpen?: boolean
   onCountChange?: (count: number) => void
+  /** Extra delete rights, e.g. the owner of the post's community. */
+  canModerate?: boolean
 }
 
 const PAGE_SIZE = 50
@@ -27,7 +29,7 @@ const PAGE_SIZE = 50
 /** Parent supplies the server total; a loaded page is never used as the total. */
 export function CommentThread({
   resource, targetId, initialCount, currentUsername, currentRole,
-  initiallyOpen = false, onCountChange,
+  initiallyOpen = false, onCountChange, canModerate: canModerateProp = false,
 }: Props) {
   const [open, setOpen] = useState(initiallyOpen)
   const [count, setCount] = useState(initialCount)
@@ -115,7 +117,7 @@ export function CommentThread({
     } finally { setBusy(false) }
   }
 
-  const canModerate = currentRole === 'ADMIN' || currentRole === 'MODERATOR'
+  const canModerate = canModerateProp || currentRole === 'ADMIN' || currentRole === 'MODERATOR'
   return <section className="mt-3 border-t border-line pt-3" aria-label="Comments">
     <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}
       className="text-sm text-ink-muted hover:underline">

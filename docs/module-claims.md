@@ -133,24 +133,37 @@ profile, avatar upload with a default, friends list and live online status.
 
 ---
 
-## 5. User — Major: organization system (2 pts) · Lead D · ⬜
+## 5. User — Major: organization system (2 pts) · Lead D · ✅
 
 **Claim.** User-created communities with membership management, community roles
 and community-scoped content. A page alone is not this module; the community
 entity and its permissions are.
 
-**Demo script**
+**Demo script** (real mode, `make dev-all`; users A, B and C in separate browsers)
 
-1. Create a community as user A; A becomes the owner.
-2. Join with user B; show the member list and B's member role.
-3. Publish a community-only post as B; it appears in the community feed.
-4. Remove B as owner; B can no longer post to the community.
-5. Show the community's events and community-scoped content.
+1. As A, create "Board Games"; A is shown as Owner and the member count is 1.
+2. As C (not a member), find it by name and by its ID, open it, and show that posts
+   and members both say "Join to see …".
+3. As B, join; B appears in the member list as `MEMBER`, and A gets a
+   "joined your community" notification.
+4. As B, publish a community post with an image. A sees it; C does not, neither on
+   the community page nor in the home feed.
+5. As A (owner), delete B's comment, edit the community name, and show that
+   "Leave" stays disabled until ownership is transferred.
+6. As A, remove B; B is notified, and rejoining shows "You were removed from this
+   community and cannot rejoin."
+7. As C, join; as A, click "Make owner" on C. A becomes a member and can now leave.
+8. As C, archive the community; it disappears from the list, search and its URL.
 
-**Evidence (planned):** `packages/server/app/routers/communities.py`,
-`app/services/communities.py`, `packages/web/src/pages/CommunitiesPage.tsx`.
+**Evidence:** backend `packages/server/app/communities.py` (ten lifecycle routes and
+`GET /api/communities/{slug}/posts`), `app/permissions.py`, `app/visibility.py`,
+migration `aa44a5844062`, tests `tests/test_communities.py` and
+`tests/test_communities_concurrency.py`; frontend `packages/web/src/pages/CommunitiesPage.tsx`,
+`packages/web/src/pages/CommunityDetailPage.tsx` and `packages/web/src/components/communities/`.
+Rules: [`handoff/community-api-contract.md`](handoff/community-api-contract.md).
 
-**Current state:** planned; no community model or route exists.
+**Current state:** implemented end to end and tested in real mode. Events are
+independent of communities (contract §1), so they are not part of this demo.
 
 ---
 
@@ -164,7 +177,7 @@ roles (Owner/Member), and content ownership (author/seller/organiser).
 1. Sign in as Admin; open Administration and change a user's role.
 2. Sign in as a regular user; request `/admin` directly and show the `403`.
 3. As a community owner, remove a member.
-4. As a non-member, request a restricted community post by ID; show `403`.
+4. As a non-member, request the community's posts (`GET /api/communities/{slug}/posts`); show `403`. Requesting one of its posts by ID returns `404`, so its existence is not revealed.
 5. As a different user, try to edit someone else's post; show `403`.
 
 **Evidence:** `app/permissions.py` and `app/posts.py` enforce ownership and platform role checks for text posts. The remaining community and administration permissions are

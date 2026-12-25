@@ -1,24 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import {
-  getCommunity,
-  joinCommunity,
-  leaveCommunity,
-  listCommunityMembers,
-} from '@/lib/communities'
-import type { Community, CommunityMember } from '@/types/communities'
-import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@/components/ui'
-
-async function loadCommunity(slug: string) {
-  const detail = await getCommunity(slug)
-  const members = detail.viewer_role ? (await listCommunityMembers(slug)).items : []
-  return { detail, members }
-}
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { getCommunity, joinCommunity, leaveCommunity } from '@/lib/communities'
+import { communityErrorMessage } from '@/lib/communityErrors'
+import type { Community } from '@/types/communities'
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
+import { CommunityMembers } from '@/components/communities/CommunityMembers'
+import { CommunityOwnerPanel } from '@/components/communities/CommunityOwnerPanel'
+import { CommunityPosts } from '@/components/communities/CommunityPosts'
+import { useAuthStore } from '@/stores/auth'
 
 export default function CommunityDetailPage() {
   const { slug = '' } = useParams<{ slug: string }>()
+  const navigate = useNavigate()
+  const currentUser = useAuthStore((state) => state.user)
   const [community, setCommunity] = useState<Community | null>(null)
-  const [members, setMembers] = useState<CommunityMember[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -34,14 +29,12 @@ export default function CommunityDetailPage() {
     setLoading(true)
     setError('')
 
-    loadCommunity(slug)
-      .then(({ detail, members: memberItems }) => {
-        if (!active) return
-        setCommunity(detail)
-        setMembers(memberItems)
+    getCommunity(slug)
+      .then((detail) => {
+        if (active) setCommunity(detail)
       })
-      .catch(() => {
-        if (active) setError('Could not load community.')
+      .catch((caught: unknown) => {
+        if (active) setError(communityErrorMessage(caught, 'Could not load community.'))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -62,11 +55,9 @@ export default function CommunityDetailPage() {
       } else {
         await joinCommunity(community.slug)
       }
-      const { detail, members: memberItems } = await loadCommunity(community.slug)
-      setCommunity(detail)
-      setMembers(memberItems)
-    } catch {
-      setActionError('Could not update community membership. Please try again.')
+      setCommunity(await getCommunity(community.slug))
+    } catch (caught) {
+      setActionError(communityErrorMessage(caught, 'Could not update community membership. Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -124,35 +115,26 @@ export default function CommunityDetailPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Members</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {!isJoined ? (
-            <EmptyState
-              title="Join to see members"
-              description="Join this community to view its members list."
-            />
-          ) : members.length === 0 ? (
-            <EmptyState title="No members yet" description="Be the first to join this community." />
-          ) : (
-            <ul className="divide-y divide-line">
-              {members.map((member) => (
-                <li key={member.user_id} className="flex items-center justify-between py-2.5 text-sm">
-                  <Link
-                    to={`/profile/${encodeURIComponent(member.username)}`}
-                    className="font-medium text-ink hover:text-brand"
-                  >
-                    {member.username}
-                  </Link>
-                  <span className="text-xs text-ink-muted">{member.role}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      {isOwner && (
+        <CommunityOwnerPanel
+          community={community}
+          onUpdated={setCommunity}
+          onArchived={() => navigate('/communities', { replace: true })}
+        />
+      )}
+
+      <CommunityPosts
+        key={`${community.slug}-${community.viewer_role ?? 'none'}`}
+        community={community}
+        currentUsername={currentUser?.username}
+        currentRole={currentUser?.role}
+      />
+
+      <CommunityMembers
+        key={`${community.slug}-${community.viewer_role ?? 'none'}-${community.owner_id}`}
+        community={community}
+        onCommunityChange={setCommunity}
+      />
     </div>
   )
 }
