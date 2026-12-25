@@ -27,7 +27,7 @@ Use these components first before adding page-local styled controls. Shared toke
 ### Current limitations (important)
 - `VITE_USE_MOCKS=true` still renders mock/placeholder behavior for some flows. Real integration must be tested with `VITE_USE_MOCKS=false`.
 - **Blog is implemented on `feat/design-system-week3`**: editor, Markdown preview, drafts, publish, edit, cover image and delete (`/api/articles`, see `docs/0612_blog-architecture-guide.md`).
-- **Marketplace backend is merged on `master` (#34)** (`/api/listings`, see `docs/protocol.md` §9); community, events, and marketplace frontend routes are still placeholders on `master`.
+- **Marketplace backend is merged on `master` (#34)** (`/api/listings`, see `docs/protocol.md` §9). The community, event and marketplace pages are implemented on `master`; no planned placeholders remain.
 
 ## 2. API Conventions D/E Should Follow
 
@@ -84,15 +84,15 @@ against mock data, then switch to the real API once B's contract is merged.
 | E | Listing detail page | `/marketplace/:id` shows status and a "Mark as sold" action for the seller |
 | E | Filter and sort controls | Status/sort values stored in the URL query, so reload keeps them |
 
-### Interfaces prepared for D (proposed, pending D's confirmation)
+### Interfaces for D (implemented)
 
 | File | What it contains |
 | --- | --- |
 | `packages/web/src/types/communities.ts` | `Community`, `CommunityMember`, `CommunityRole`, `CommunityVisibility` (snake_case DTOs) |
-| `packages/web/src/lib/communities.ts` | `listCommunities`, `createCommunity`, `getCommunity`, `joinCommunity`, `leaveCommunity`, `listCommunityMembers` on `lib/api.ts`; slugs are URL-encoded |
+| `packages/web/src/lib/communities.ts` | One function per contract route: `listCommunities` (search, scope, sort, pages), `createCommunity`, `getCommunity`, `updateCommunity`, `archiveCommunity`, `joinCommunity`, `leaveCommunity`, `listCommunityMembers`, `removeCommunityMember`, `transferOwnership`, `listCommunityPosts`; slugs are URL-encoded |
 | `packages/web/src/lib/mock/communities.ts` | Sample communities and members, consistent with each other (`member_count`, owners, viewer role as alice) |
 
-Still open before D can finalise these: the visibility rules (D03), direct join and ownership transfer (D07), and the exact endpoint paths. Paths in `lib/communities.ts` follow the proposal and must match D's backend. When D changes the contract, update the types, the functions and the sample data in the same PR.
+Finalised: these files match the implemented API in [the community API contract](community-api-contract.md), including the page envelopes and every management operation (edit, archive, remove member, transfer, community posts).
 
 ## 4. What D/E Need from B (Backend / Platform)
 

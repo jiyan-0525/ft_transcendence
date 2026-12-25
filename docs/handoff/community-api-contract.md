@@ -3,9 +3,9 @@
 Owner: B / Julie (contract, permission and storage review)
 Implementation owner: D (community backend, migration, tests and UI integration)
 Date: 2026-12-11
-Status: PUBLIC-only, direct joining confirmed by the team on 2026-12-11.
-Ready for D's API review and implementation. OWNER/MEMBER and independent Events
-are confirmed; the community backend itself is not claimed as implemented.
+Status: implemented. Backend: PRs #53, #61 and #64; frontend: PR #67.
+PUBLIC-only with direct joining, confirmed by the team on 2026-12-11.
+OWNER/MEMBER roles and independent Events are confirmed.
 
 ## 1. Scope and decisions
 
@@ -286,24 +286,24 @@ owns triggers/recipients, and B reviews atomicity and privacy.
 | 409 | CONFLICT | OWNER leaves/removes self; ineligible ownership transfer |
 | 422 | INVALID_PAYLOAD | Invalid fields/IDs/pagination; extra role/owner fields; unsupported visibility |
 
-- [ ] Clean migration; existing accounts/posts/media survive; one owner on create.
-- [ ] A creates; B sees introduction but not posts/roster before joining.
-- [ ] Search by partial name and exact numeric ID returns the expected community;
+- [x] Clean migration; existing accounts/posts/media survive; one owner on create.
+- [x] A creates; B sees introduction but not posts/roster before joining.
+- [x] Search by partial name and exact numeric ID returns the expected community;
       archived communities are excluded, and huge numeric queries do not crash.
-- [ ] B joins twice: one membership and one join notice; active count is correct.
+- [x] B joins twice: one membership and one join notice; active count is correct.
       First join is immediate, with no pending request or OWNER approval.
-- [ ] B posts an image; member C can read, non-member D cannot read through post,
+- [x] B posts an image; member C can read, non-member D cannot read through post,
       comments, likes, raw media, Feed/Profile or search routes.
-- [ ] B leaves: access is lost; B can voluntarily rejoin. OWNER cannot leave first.
-- [ ] A removes B: membership ends, notice persists, direct rejoin is denied.
-- [ ] Transfer to a non-member fails; transfer to an active member succeeds;
+- [x] B leaves: access is lost; B can voluntarily rejoin. OWNER cannot leave first.
+- [x] A removes B: membership ends, notice persists, direct rejoin is denied.
+- [x] Transfer to a non-member fails; transfer to an active member succeeds;
       former owner loses owner powers and may leave; exactly one owner remains.
-- [ ] Archive retains data but removes normal access, including image-only URLs.
-- [ ] No-op requests, duplicate actions and self-actions do not duplicate notices.
-- [ ] Independent-transaction tests: two joins, transfer vs leave/remove, archive
+- [x] Archive retains data but removes normal access, including image-only URLs.
+- [x] No-op requests, duplicate actions and self-actions do not duplicate notices.
+- [x] Independent-transaction tests: two joins, transfer vs leave/remove, archive
       vs join/post, removal vs post/comment/like; no invalid final ownership/access.
-- [ ] Notification failure rolls back the domain mutation; no premature pushes.
-- [ ] PRIVATE creation is rejected; visibility is PUBLIC in responses, and the UI
+- [x] Notification failure rolls back the domain mutation; no premature pushes.
+- [x] PRIVATE creation is rejected; visibility is PUBLIC in responses, and the UI
       exposes neither a visibility selector nor an application/approval workflow.
 
 ## 9. D task pack and files to align
@@ -330,4 +330,4 @@ is not permission enforcement. Reuse shared components, API error handling and
 media helpers. Do not reimplement Events, auth, media storage or WebSocket delivery.
 
 Visibility decision: team confirmed PUBLIC with direct join on 2026-12-11.
-API sign-off: B/Julie ___; D ___; implementation PR ___
+API sign-off: B/Julie ___; D julcalde (2026-12-25); implementation PRs #53, #61, #64 (backend), #67 (frontend)

@@ -89,6 +89,7 @@ The source of truth is `packages/server/app/models.py` and the migration under
 | `author_id` | Required reference to `users.id` with restricted deletion |
 | `body` | Required text, at most 2,000 characters |
 | `created_at` | Timezone-aware timestamp with a server default |
+| `community_id` | Optional reference to `communities.id` with restricted deletion; `NULL` means a personal post |
 
 One user can author many posts. The `(created_at, id)` index supports newest-first listing. The Week 1 post routes use the session to set the author. The example deletes rows directly and D05 and D06 still govern the target design.
 
@@ -113,8 +114,11 @@ Removing a friendship does not rewrite the old request row.
 
 | Entity | Key fields | Notes |
 |---|---|---|
-| `communities` | `id`, `owner_id → users.id`, `name`, `slug` (unique), `description`, `visibility`, `created_at` | Ownership transfer required before the owner leaves (D07) |
-| `community_members` | `community_id → communities.id`, `user_id → users.id`, `role` (`OWNER`, `MEMBER`), `joined_at` | Unique (`community_id`, `user_id`) |
+| `communities` | `id`, `owner_id → users.id` (restricted deletion), `slug` (unique, immutable), `name` (3–80), `description` (≤ 2,000), `visibility` (only `PUBLIC`, by CHECK), `created_at`, `updated_at`, `archived_at` (nullable) | **Implemented** (migration `aa44a5844062`). Indexes on (`created_at`, `id`) and `owner_id`. Archiving only sets `archived_at`: members, posts and the slug are kept |
+| `community_members` | `id`, `community_id → communities.id` (cascade), `user_id → users.id` (cascade), `role` (`OWNER`, `MEMBER`), `status` (`ACTIVE`, `LEFT`, `REMOVED`), `joined_at`, `updated_at` | **Implemented** (same migration). Unique (`community_id`, `user_id`); a partial unique index allows one `OWNER` row per community, and a CHECK keeps that row `ACTIVE`. Leaving or removal keeps the row as history |
+
+`posts.community_id` (nullable) marks a community post. Behaviour and permissions:
+[the community API contract](handoff/community-api-contract.md).
 
 ### Shared content
 
@@ -244,10 +248,10 @@ later migration yet.
 
 | ID | Question | Effect on schema |
 |---|---|---|
-| D03 | Community visibility rules | Visibility enum and membership checks |
+| D03 | Community visibility rules | **Decided** (2026-12-11): every community is `PUBLIC` with direct join; posts and the member list are members-only |
 | D05 | Shared `Content` versus per-domain tables | Core shape of the content model |
 | D06 | Hard versus soft delete and retention | `deleted_at` columns and cleanup jobs |
-| D07 | Direct join and ownership transfer | `community_members.role` transitions |
+| D07 | Direct join and ownership transfer | **Decided**: direct join; the owner must transfer ownership before leaving; the transfer swaps both roles in one transaction |
 | D09 | OAuth provider and linking rules | **Decided** (ADR 0007): GitHub only for v1; identity is the provider subject, never a silent email merge; explicit linking from Settings |
 | D10 | Session lifetime, Remember me and CSRF | `sessions` expiry and rotation |
 | D11 | Upload formats, sizes and quotas | `media_files` validation and storage limits |
